@@ -1,0 +1,81 @@
+{
+ "schema_version": "lowerlimb-gait-annotation/0.1.0",
+ "protocol_version": "gait-ic-to-video-protocol/0.1",
+ "event_definitions": {
+  "initial_contact": "first video frame in which contact between the foot and the floor is observable",
+  "toe_off": "first video frame after the final observable contact between the foot and the floor (the foot has fully lost contact)"
+ },
+ "video_contact_note": "Video-observed contact is a visual judgement; it is not equivalent to force-plate events defined by a loading threshold.",
+ "source": "human",
+ "clip_id": "walking_synthetic_60fps_h264",
+ "video_sha256": "06d84a18a6d1bb3b5dee398d7669ec20f0c271c0ac5d49867eea78e8b4ae96a0",
+ "rater_id": "demo",
+ "blinded_to_algorithm_output": true,
+ "consensus_of": [],
+ "annotated_at": "2026-12-02T12:00:00.000Z",
+ "tool": "movement-annotation-studio 0.1.0",
+ "annotated_window_s": null,
+ "annotated_window_frames": [
+  0,
+  239
+ ],
+ "events": [
+  {
+   "id": "evt_dc90cbec6dce4de48721",
+   "type": "initial_contact",
+   "frame": 14,
+   "anatomical_side": "right",
+   "camera_side": "near",
+   "certainty": "certain",
+   "contact_type": null,
+   "flags": [],
+   "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_IC"
+  },
+  {
+   "id": "evt_cf48f3b264df47d3aff8",
+   "type": "toe_off",
+   "frame": 22,
+   "anatomical_side": "left",
+   "camera_side": "far",
+   "certainty": "certain",
+   "contact_type": null,
+   "flags": [],
+   "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label L_TO"
+  },
+  {
+   "id": "evt_11cbaa478c9646a9a011",
+   "type": "initial_contact",
+   "frame": 47,
+   "anatomical_side": "left",
+   "camera_side": "far",
+   "certainty": "certain",
+   "contact_type": null,
+   "flags": [],
+   "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label L_IC"
+  },
+  {
+   "id": "evt_98dc0d9abd5a45738e53",
+   "type": "toe_off",
+   "frame": 52,
+   "anatomical_side": "right",
+   "camera_side": "near",
+   "certainty": "certain",
+   "contact_type": null,
+   "flags": [],
+   "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_TO"
+  },
+  {
+   "id": "evt_993a83d407bf4f1ab526",
+   "type": "initial_contact",
+   "frame": 80,
+   "anatomical_side": "right",
+   "camera_side": "near",
+   "certainty": "certain",
+   "contact_type": null,
+   "flags": [],
+   "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_IC"
+  }
+ ],
+ "dont_care": [],
+ "notes": "[movement-annotation-studio]\nset_id: set_8c153a1542ed422e8849\nset_status: in_progress\ncontent_sha256: \nframe_timing: container_sample_table; timescale 90000\n[rater notes]\n\n"
+}

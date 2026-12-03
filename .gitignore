@@ -1,0 +1,25 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.vite/
+*.log
+.DS_Store
+.env*
+# Never commit participant recordings, private projects or exports
+data/
+private/
+exports/
+*.mas-export.json
+!public/samples/*.mas-export.json
+*.mov
+*.mp4
+*.m4v
+*.avi
+*.mkv
+*.webm
+!public/samples/walking_synthetic_60fps_h264.mp4
+!public/samples/walking_synthetic_60fps_h264.mov
+!tests/fixtures/*.mp4
+*.tsbuildinfo

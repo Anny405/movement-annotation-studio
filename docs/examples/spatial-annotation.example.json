@@ -1,0 +1,37 @@
+{
+ "annotation_id": "shp_817b1e61415b4968af13",
+ "schema_version": "mas-annotation/1.0.0",
+ "project_id": "prj_sample_synthetic",
+ "media_id": "med_sample_walk",
+ "set_id": "set_8c153a1542ed422e8849",
+ "label": "foot_outline",
+ "annotator_id": "demo",
+ "side": null,
+ "camera_side": null,
+ "confidence": "certain",
+ "visibility": "visible",
+ "notes": "",
+ "created_at": "2026-12-03T19:10:52.144Z",
+ "updated_at": "2026-12-03T19:10:52.144Z",
+ "annotation_type": "spatial",
+ "geometry_type": "polyline",
+ "coordinates": [
+  [
+   150,
+   300
+  ],
+  [
+   170,
+   296
+  ],
+  [
+   190,
+   298
+  ]
+ ],
+ "coordinate_space": "source_pixels_v1",
+ "frame_index": 14,
+ "timestamp_s": 0.23333333333333334,
+ "frame_accuracy": "exact_decode",
+ "structure_basis": "visible_surface"
+}
