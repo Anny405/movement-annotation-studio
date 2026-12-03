@@ -33,6 +33,9 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 CONF = {"certain", "plus_minus_1_frame", "plus_minus_2_frames", "ambiguous"}
 VIS = {"visible", "partially_occluded", "occluded", "not_observable"}
 GEOM = {"point": (1, 1), "polyline": (2, None), "polygon": (3, None), "bbox": (2, 2)}
+FLAGS = {"occluded", "partially_occluded", "truncated_at_image_edge", "motion_blur", "scuff", "sliding",
+         "flat_foot_contact", "forefoot_contact", "partial_step", "turn_or_stop", "low_light", "other"}
+REASONS = {"not_visible", "out_of_frame", "not_annotatable", "turn_or_stop", "other"}
 MH_DEFS = {
     "initial_contact": "first video frame in which contact between the foot and the floor is observable",
     "toe_off": ("first video frame after the final observable contact between the foot and the floor "
@@ -93,11 +96,87 @@ def sha256_text(s: str) -> str:
 
 
 def set_hash_payload(s: dict) -> dict:
+    """Mirror of src/core/project.ts::setHashPayload (v1 = schema 1.0 payload, v2 adds windows/intervals/completion)."""
+    v1 = s.get("content_hash_version", 1) == 1
     anns = []
     for a in s["annotations"]:
-        anns.append({k: v for k, v in a.items() if k not in ("project_id", "media_id", "set_id")})
-    return {"annotator_id": s["annotator_id"], "annotated_window": s.get("annotated_window"), "notes": s.get("notes", ""),
+        r = {k: v for k, v in a.items() if k not in ("project_id", "media_id", "set_id")}
+        if v1 and r.get("annotation_type") == "temporal_event":
+            r = {k: v for k, v in r.items() if k not in ("earliest_frame", "latest_frame", "flags")}
+        anns.append(r)
+    base = {"annotator_id": s["annotator_id"], "annotated_window": s.get("annotated_window"), "notes": s.get("notes", ""),
             "blinded_to_algorithm_output": s.get("blinded_to_algorithm_output", True), "annotations": anns}
+    if v1:
+        return base
+    return {"content_hash_version": 2, **base, "analysis_windows": s.get("analysis_windows", []),
+            "unobservable_intervals": s.get("unobservable_intervals", []),
+            "completion": s.get("completion", {"status": "in_progress", "completed_at": None, "statement": ""})}
+
+
+def interval_applies(iv, etype, side, camera):
+    if etype not in iv.get("event_types", ["initial_contact", "toe_off"]):
+        return False
+    if iv.get("side") and side not in (None, "unknown") and iv["side"] != side:
+        return False
+    if iv.get("camera_side") and camera not in (None, "unknown") and iv["camera_side"] != camera:
+        return False
+    return True
+
+
+def windows_of(s):
+    w = [(x["start_frame"], x["end_frame"]) for x in s.get("analysis_windows", [])]
+    if not w and s.get("annotated_window"):
+        w = [tuple(s["annotated_window"])]
+    return w
+
+
+def check_set_structure(s, n, study, r):
+    sid = s.get("set_id")
+    wins = windows_of(s)
+    ws = sorted(s.get("analysis_windows", []), key=lambda w: w["start_frame"])
+    for w in ws:
+        if w["start_frame"] > w["end_frame"] or w["end_frame"] >= n:
+            r.err(f"set {sid}: invalid analysis window {w['start_frame']}-{w['end_frame']}")
+    for a, b in zip(ws, ws[1:]):
+        if b["start_frame"] <= a["end_frame"]:
+            r.err(f"set {sid}: overlapping analysis windows")
+    ivs = s.get("unobservable_intervals", [])
+    for iv in ivs:
+        if iv["start_frame"] > iv["end_frame"] or iv["end_frame"] >= n:
+            r.err(f"set {sid}: invalid unobservable interval {iv.get('interval_id')}")
+        if iv.get("reason") not in REASONS:
+            r.err(f"set {sid}: interval reason {iv.get('reason')}")
+    for i in range(len(ivs)):
+        for j in range(i + 1, len(ivs)):
+            a, b = ivs[i], ivs[j]
+            same = (set(a["event_types"]) & set(b["event_types"])) and (a.get("side") is None or b.get("side") is None or a.get("side") == b.get("side")) \
+                and (a.get("camera_side") is None or b.get("camera_side") is None or a.get("camera_side") == b.get("camera_side"))
+            if same and a["start_frame"] <= b["end_frame"] and b["start_frame"] <= a["end_frame"]:
+                r.err(f"set {sid}: overlapping unobservable intervals with overlapping scope")
+    if study and not wins:
+        r.err(f"set {sid}: no analysis window (study project)")
+    if s.get("completion", {}).get("status") == "complete" and not wins:
+        r.err(f"set {sid}: marked complete without an analysis window")
+    for a in s["annotations"]:
+        if a.get("annotation_type") != "temporal_event":
+            continue
+        aid, f = a.get("annotation_id"), a.get("frame_index")
+        if wins and not any(x <= f <= y for x, y in wins):
+            r.err(f"{aid}: frame {f} outside every analysis window")
+        for iv in ivs:
+            if iv["start_frame"] <= f <= iv["end_frame"] and interval_applies(iv, a.get("event_type"), a.get("side"), a.get("camera_side")):
+                r.err(f"{aid}: frame {f} inside unobservable interval {iv.get('interval_id')}")
+        lo, hi = a.get("earliest_frame"), a.get("latest_frame")
+        if (lo is not None and lo > f) or (hi is not None and hi < f):
+            r.err(f"{aid}: earliest/latest frame do not bracket frame {f}")
+        if any(x not in FLAGS for x in a.get("flags", [])):
+            r.err(f"{aid}: unknown flag")
+        if a.get("visibility") == "not_observable":
+            r.err(f"{aid}: not_observable event (use an unobservable interval)")
+        if a.get("confidence") == "ambiguous" and not a.get("flags") and not str(a.get("notes", "")).strip():
+            r.err(f"{aid}: ambiguous event without a flag or note")
+        if study and a.get("camera_side") not in ("near", "far"):
+            r.err(f"{aid}: camera side required in a study project")
 
 
 # ----------------------------------------------------------------- MAS project
@@ -115,6 +194,7 @@ class Report:
 
 def validate_project(p: dict, r: Report):
     sv = str(p.get("schema_version", ""))
+    study = bool(p.get("study"))
     if not sv.startswith("mas-project/1."):
         return r.err(f"unsupported project schema {sv!r}")
     for k in ("project_id", "name", "labels", "annotators", "media", "annotation_sets", "settings"):
@@ -163,12 +243,14 @@ def validate_project(p: dict, r: Report):
             if h != s.get("content_sha256"):
                 r.err(f"set {sid} ({s.get('annotator_id')}): frozen content hash mismatch (edited after freezing)")
         v = m.get("video")
+        if v:
+            check_set_structure(s, v["frame_count"], study, r)
         for a in s["annotations"]:
             aid = a.get("annotation_id")
             if aid in seen:
                 r.err(f"duplicate annotation id {aid}")
             seen.add(aid)
-            if a.get("schema_version") != "mas-annotation/1.0.0":
+            if a.get("schema_version") not in ("mas-annotation/1.0.0", "mas-annotation/1.1.0"):
                 r.err(f"{aid}: annotation schema {a.get('schema_version')}")
             if a.get("set_id") != sid or a.get("media_id") != s.get("media_id"):
                 r.err(f"{aid}: inconsistent with its set")
@@ -224,6 +306,15 @@ def validate_mh(d: dict, r: Report):
         r.err("video_sha256 missing or malformed")
     allowed = {"id", "type", "frame", "t_s", "anatomical_side", "camera_side", "label_side", "certainty",
                "earliest_frame", "latest_frame", "contact_type", "flags", "note"}
+    win = d.get("annotated_window_frames")
+    if win is None and d.get("annotated_window_s") is None:
+        r.warn("no annotated window")
+    dcs = d.get("dont_care", [])
+    for dc in dcs:
+        if dc.get("reason") not in REASONS:
+            r.err(f"dont_care reason {dc.get('reason')}")
+        if dc.get("start_frame") is None or dc.get("end_frame") is None or dc["start_frame"] > dc["end_frame"]:
+            r.err("dont_care interval needs start_frame <= end_frame")
     ids = set()
     for e in d.get("events", []):
         eid = e.get("id")
@@ -244,6 +335,22 @@ def validate_mh(d: dict, r: Report):
             r.err(f"{eid}: certainty {e.get('certainty')}")
         if e.get("contact_type") is not None and e.get("type") != "initial_contact":
             r.err(f"{eid}: contact_type applies to initial contact only")
+        f = e.get("frame")
+        if isinstance(f, int):
+            lo, hi = e.get("earliest_frame"), e.get("latest_frame")
+            if (lo is not None and lo > f) or (hi is not None and hi < f):
+                r.err(f"{eid}: earliest/latest frame do not bracket the frame")
+            if win and not (win[0] <= f <= win[1]):
+                r.err(f"{eid}: event outside the annotated window")
+            for dc in dcs:
+                if dc.get("start_frame") is not None and dc["start_frame"] <= f <= dc["end_frame"] and e.get("type") in dc.get("event_types", []):
+                    an, ca = dc.get("anatomical_side"), dc.get("camera_side")
+                    if (an is None or e.get("anatomical_side") in (None, an)) and (ca is None or e.get("camera_side") in (None, ca)):
+                        r.err(f"{eid}: event inside a don't-care interval")
+        if any(x not in FLAGS for x in e.get("flags", [])):
+            r.err(f"{eid}: unknown flag")
+        if e.get("certainty") == "ambiguous" and not e.get("flags") and not str(e.get("note", "")).strip():
+            r.err(f"{eid}: ambiguous event needs a flag or a note")
     r.summary = {"events": len(d.get("events", [])), "rater_id": d.get("rater_id"), "clip_id": d.get("clip_id")}
 
 

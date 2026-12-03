@@ -38,6 +38,7 @@ export async function importFile(file: File, onProgress?: (msg: string) => void)
   const base = {
     media_id: newId('med'), clip_id: clipIdFromName(file.name), file_name: file.name, mime: file.type || 'application/octet-stream',
     byte_size: file.size, sha256, mirror_status: 'unknown' as const, mirror_verification: '', conversion: null, imported_at: nowIso(),
+    near_limb_anatomical: null, applicability: { status: 'applicable' as const, reason: '', note: '' }, study_clip_id: null, consent_reference: '',
   };
   if (kind === 'image') {
     const src = await ImageFrameSource.open(file).catch(() => { throw new Error(`${file.name}: the image could not be decoded (corrupted or unsupported)`); });
@@ -127,7 +128,8 @@ export async function reopen(record: MediaRecord, blob: Blob): Promise<FrameSour
   const o = await openVideo(blob, {
     media_id: record.media_id, clip_id: record.clip_id, file_name: record.file_name, mime: record.mime, byte_size: record.byte_size,
     sha256: record.sha256, mirror_status: record.mirror_status, mirror_verification: record.mirror_verification,
-    conversion: record.conversion, imported_at: record.imported_at,
+    conversion: record.conversion, imported_at: record.imported_at, near_limb_anatomical: record.near_limb_anatomical,
+    applicability: record.applicability, study_clip_id: record.study_clip_id, consent_reference: record.consent_reference,
   });
   const v = record.video!;
   const nv = o.record.video!;

@@ -9,8 +9,9 @@
  */
 import { canonicalJson, sha256Text } from './hash';
 import { verifyFrozenSets } from './project';
+import { validateSet, windowsOf } from './validate';
 import {
-  APP_NAME, APP_VERSION, EXPORT_SCHEMA, ExportEnvelope, IC_DEFINITION, PROJECT_SCHEMA, Project, TO_DEFINITION,
+  APP_NAME, APP_VERSION, EXPORT_SCHEMA, ExportEnvelope, IC_DEFINITION, Project, TO_DEFINITION,
   type AnnotationSet, type MediaRecord, type SpatialAnnotation, type TemporalAnnotation,
 } from './schema';
 
@@ -50,7 +51,7 @@ export async function importProject(text: string): Promise<ImportResult> {
     if (!es.startsWith('mas-export/1.')) throw new Error(`unsupported export schema ${es}`);
     const env = ExportEnvelope.safeParse(raw);
     if (!env.success) throw new Error(`invalid export: ${formatZod(env.error)}`);
-    const h = await projectContentHash(env.data.project);
+    const h = await projectContentHash((obj as { project: Project }).project);   // hash the file as written (before defaults are filled in)
     if (h !== env.data.provenance.project_content_sha256) {
       // Possible causes: hand edits, or defaults filled in by a newer schema. Annotations are kept but flagged.
       warnings.push('project content hash differs from the export provenance (file edited after export?)');
@@ -64,7 +65,8 @@ export async function importProject(text: string): Promise<ImportResult> {
   }
   const parsed = Project.safeParse(projectRaw);
   if (!parsed.success) throw new Error(`invalid project: ${formatZod(parsed.error)}`);
-  if (parsed.data.schema_version !== PROJECT_SCHEMA) warnings.push(`project schema ${parsed.data.schema_version}`);
+  if (parsed.data.schema_version !== 'mas-project/1.1.0') warnings.push(`project schema ${parsed.data.schema_version}: upgraded to mas-project/1.1.0 (1.1 fields default; frozen 1.0 sets keep hash v1)`);
+  parsed.data.schema_version = 'mas-project/1.1.0';
   const problems = await verifyFrozenSets(parsed.data);
   if (problems.length) throw new Error(`frozen annotation sets failed integrity checks: ${problems.join('; ')}`);
   for (const s of parsed.data.annotation_sets) {
@@ -149,47 +151,90 @@ export interface MhExportResult {
   warnings: string[];
 }
 
-/** Map one annotation set to the Movement Health gait annotation schema (0.1.0). */
+/** Map one annotation set to the Movement Health gait annotation schema (0.1.0). See docs/INTEROPERABILITY.md. */
 export function toMovementHealth(p: Project, s: AnnotationSet, opts: MhExportOptions = {}): MhExportResult {
   const m: MediaRecord | undefined = p.media.find((x) => x.media_id === s.media_id);
   if (!m || m.kind !== 'video' || !m.video) throw new Error('Movement Health gait annotations need a video');
+  if (m.applicability.status === 'not_applicable') throw new Error(`media marked not applicable (${m.applicability.reason}): not exported`);
   const warnings: string[] = [];
+  const n = m.video.frame_count;
   const mirrorVerified = m.mirror_status !== 'unknown';
+  const near = m.near_limb_anatomical === 'left' || m.near_limb_anatomical === 'right' ? m.near_limb_anatomical : null;
   if (!mirrorVerified) warnings.push('mirror status unverified: anatomical sides are NOT exported (labels kept in event notes); set it in the media panel');
   if (m.video.frame_accuracy !== 'exact_decode') warnings.push(`frame accuracy is ${m.video.frame_accuracy}: frame indices may not match the pipeline`);
   if (m.video.excluded_samples > 0 || m.video.edit_list.length > 1) warnings.push('edit list present: verify frame indexing against the pipeline (tools/verify_frame_map.py)');
+  if (s.completion.status !== 'complete') warnings.push('set is not marked complete: the absence of an event is not interpretable as "no event"');
+  const issues = validateSet(s, m, { study: Boolean(p.study) });
+  for (const i of issues.filter((x) => x.level === 'error')) warnings.push(`validation error: ${i.message}`);
+  // derive a camera side from the anatomical side when the near limb is known (and vice versa)
+  const cameraFor = (side: string | null) => (near && (side === 'left' || side === 'right') ? (side === near ? 'near' : 'far') : null);
+
   const events: Record<string, unknown>[] = [];
   for (const a of s.annotations) {
     if (a.annotation_type !== 'temporal_event') continue;
     const e = a as TemporalAnnotation;
     if (e.event_type !== 'initial_contact' && e.event_type !== 'toe_off') { warnings.push(`${e.annotation_id}: label ${e.label} is not IC/TO; skipped`); continue; }
-    if (e.visibility === 'not_observable') { warnings.push(`${e.annotation_id}: not_observable events are not exported as events; mark a don't-care interval in the research tool`); continue; }
+    if (e.visibility === 'not_observable') { warnings.push(`${e.annotation_id}: not_observable events are not exported; use an unobservable interval`); continue; }
     const anatomical = mirrorVerified && (e.side === 'left' || e.side === 'right') ? e.side : null;
-    const camera = e.camera_side === 'near' || e.camera_side === 'far' ? e.camera_side : null;
+    const camera = e.camera_side === 'near' || e.camera_side === 'far' ? e.camera_side : (mirrorVerified ? cameraFor(e.side) : null);
     if (!anatomical && !camera) { warnings.push(`${e.annotation_id}: no verifiable side (set camera side near/far, or verify the mirror status); skipped`); continue; }
-    const flags: string[] = [];
-    if (e.visibility === 'partially_occluded') flags.push('partially_occluded');
-    if (e.visibility === 'occluded') flags.push('occluded');
-    if (e.confidence === 'ambiguous' && flags.length === 0 && !e.notes.trim()) flags.push('other');
+    const flags = new Set<string>(e.flags);
+    if (e.visibility === 'partially_occluded') flags.add('partially_occluded');
+    if (e.visibility === 'occluded') flags.add('occluded');
+    if (e.confidence === 'ambiguous' && flags.size === 0 && !e.notes.trim()) flags.add('other');
     const note = [e.notes.trim(), `MAS label ${e.label}`, e.frame_accuracy !== 'exact_decode' ? `frame_accuracy=${e.frame_accuracy}` : '']
       .filter(Boolean).join('; ');
     const ev: Record<string, unknown> = {
       id: e.annotation_id, type: e.event_type, frame: e.frame_index, anatomical_side: anatomical, camera_side: camera,
-      certainty: e.confidence, contact_type: e.event_type === 'initial_contact' ? e.contact_type : null, flags, note,
+      certainty: e.confidence, earliest_frame: e.earliest_frame, latest_frame: e.latest_frame,
+      contact_type: e.event_type === 'initial_contact' ? e.contact_type : null, flags: [...flags].sort(), note,
     };
     if (opts.includeTimestamps) ev.t_s = Math.round(e.timestamp_s * 1e4) / 1e4;
     events.push(ev);
   }
   events.sort((a, b) => (a.frame as number) - (b.frame as number));
-  const window = s.annotated_window ?? [0, m.video.frame_count - 1];
+
+  // windows: one envelope window; gaps between several windows become don't-care (not_annotatable)
+  let wins = windowsOf(s);
+  if (!wins.length) {
+    wins = [[0, n - 1]];
+    warnings.push('no analysis window: the whole video is exported as the annotated window');
+  }
+  wins = [...wins].sort((a, b) => a[0] - b[0]);
+  const window: [number, number] = [wins[0][0], wins[wins.length - 1][1]];
+  const dontCare: Record<string, unknown>[] = [];
+  for (let i = 1; i < wins.length; i++) {
+    if (wins[i][0] > wins[i - 1][1] + 1) dontCare.push({ start_frame: wins[i - 1][1] + 1, end_frame: wins[i][0] - 1, reason: 'not_annotatable',
+      event_types: ['initial_contact', 'toe_off'], anatomical_side: null, camera_side: null, label_side: null, note: 'between MAS analysis windows (not annotated)' });
+  }
+  for (const iv of s.unobservable_intervals) {
+    let anatomical: string | null = null;
+    let camera: string | null = iv.camera_side;
+    if (iv.side) {
+      if (mirrorVerified) anatomical = iv.side;
+      else if (!camera) {
+        const c = cameraFor(iv.side);
+        if (c) camera = c;
+        else warnings.push(`unobservable interval ${iv.interval_id}: ${iv.side}-side scope cannot be expressed without a verified mirror status or known near limb; exported for BOTH sides (conservative)`);
+      }
+    }
+    dontCare.push({ start_frame: iv.start_frame, end_frame: iv.end_frame, reason: iv.reason, event_types: [...iv.event_types],
+      anatomical_side: anatomical, camera_side: camera, label_side: null, note: [iv.note.trim(), `MAS interval ${iv.interval_id}`].filter(Boolean).join('; ') });
+  }
+  dontCare.sort((a, b) => (a.start_frame as number) - (b.start_frame as number));
   const document = {
     schema_version: MH_SCHEMA, protocol_version: MH_PROTOCOL, event_definitions: { ...MH_EVENT_DEFINITIONS },
     video_contact_note: MH_VIDEO_CONTACT_NOTE, source: 'human', clip_id: m.clip_id, video_sha256: m.sha256,
     rater_id: s.annotator_id, blinded_to_algorithm_output: s.blinded_to_algorithm_output, consensus_of: [],
     annotated_at: s.frozen_at ?? new Date().toISOString(), tool: `${APP_NAME} ${APP_VERSION}`,
-    annotated_window_s: null, annotated_window_frames: window, events, dont_care: [],
-    notes: `[${APP_NAME}]\nset_id: ${s.set_id}\nset_status: ${s.status}\ncontent_sha256: ${s.content_sha256 ?? ''}\nframe_timing: ${m.video.frame_timing_source}; timescale ${m.video.timescale}\n[rater notes]\n${s.notes}\n`,
+    annotated_window_s: null, annotated_window_frames: window, events, dont_care: dontCare,
+    notes: [`[${APP_NAME}]`, `set_id: ${s.set_id}`, `set_status: ${s.status}`, `content_sha256: ${s.content_sha256 ?? ''}`,
+      `completion: ${s.completion.status}${s.completion.completed_at ? ` at ${s.completion.completed_at}` : ''}`,
+      `analysis_windows: ${wins.map(([a, b]) => `${a}-${b}`).join(', ')}`,
+      `consent_reference: ${m.consent_reference}`, `frame_timing: ${m.video.frame_timing_source}; timescale ${m.video.timescale}`,
+      '[rater notes]', s.notes, ''].join('\n'),
   };
+  if (n - 1 < window[1]) warnings.push('window exceeds the video');
   return { fileName: `${m.clip_id}.${s.annotator_id}.gait-annotation.json`, document, warnings };
 }
 

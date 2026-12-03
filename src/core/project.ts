@@ -9,9 +9,14 @@ import {
   type TemporalAnnotation,
 } from './schema';
 import { canonicalJson, sha256Text } from './hash';
+import { COMPLETION_STATEMENT, type AnalysisWindow, type UnobservableInterval } from './schema';
+import { coveringIntervals, hasErrors, validateSet, windowsOf, inWindows, type Issue } from './validate';
 
 export class FrozenSetError extends Error {}
 export class BlindingError extends Error {}
+export class ValidationError extends Error {
+  constructor(message: string, public issues: Issue[] = []) { super(message); }
+}
 
 export const nowIso = () => new Date().toISOString();
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
@@ -22,7 +27,7 @@ export function createProject(name: string, annotators: Annotator[] = [], at = n
     app: { name: APP_NAME, version: APP_VERSION }, mode: 'standard', blinding: null, labels: defaultLabels(),
     annotators, media: [], annotation_sets: [],
     settings: { shortcuts: { ...DEFAULT_SHORTCUTS }, near_duplicate_frames: 3 },
-    log: [{ at, action: 'create_project', detail: name }],
+    log: [{ at, action: 'create_project', detail: name }], study: null, tasks: [],
   };
 }
 
@@ -62,18 +67,32 @@ export function ensureSet(p: Project, mediaId: string, annotatorId: string): [Pr
   if (!p.annotators.some((a) => a.annotator_id === annotatorId)) throw new Error('unknown annotator');
   if (p.mode === 'blinded_annotator' && p.blinding?.annotator_id !== annotatorId)
     throw new BlindingError('this blinded package belongs to another annotator');
+  const m = mediaById(p, mediaId);
+  if (m.applicability.status === 'not_applicable') throw new ValidationError(`this media is marked not applicable (${m.applicability.reason}); it cannot be annotated`);
+  if (p.study) {
+    const clip = p.study.clips.find((c) => c.video_sha256 === m.sha256);
+    if (!clip) throw new ValidationError(`${m.file_name} is not in the study manifest; it cannot be annotated in this study project`);
+    if (!clip.eligible) throw new ValidationError(`${clip.clip_id} is not eligible: ${clip.reasons.join('; ')}`);
+  }
   const s: AnnotationSet = {
     set_id: newId('set'), media_id: mediaId, annotator_id: annotatorId, status: 'in_progress', created_at: nowIso(),
     frozen_at: null, content_sha256: null, blinded_to_algorithm_output: true, annotated_window: null, notes: '', annotations: [],
+    analysis_windows: [], unobservable_intervals: [], completion: { status: 'in_progress', completed_at: null, statement: '' },
+    review: null, content_hash_version: 2,
   };
   return [{ ...p, annotation_sets: [...p.annotation_sets, s] }, s];
 }
 
-function replaceSet(p: Project, s: AnnotationSet, action?: string, detail?: string): Project {
+/** Any content change re-opens a 'complete' set (the completion statement would no longer be checked). */
+export function contentChanged(s: AnnotationSet): AnnotationSet {
+  return s.completion.status === 'complete' ? { ...s, completion: { status: 'in_progress', completed_at: null, statement: '' } } : s;
+}
+
+export function replaceSet(p: Project, s: AnnotationSet, action?: string, detail?: string): Project {
   return touch({ ...p, annotation_sets: p.annotation_sets.map((x) => (x.set_id === s.set_id ? s : x)) }, action, detail);
 }
 
-function editable(s: AnnotationSet) {
+export function editable(s: AnnotationSet) {
   if (s.status === 'frozen') throw new FrozenSetError('this annotation set is frozen and cannot be changed');
 }
 
@@ -110,6 +129,11 @@ export function addTemporalEvent(
   editable(set);
   const { timestamp_s, pts_ticks } = frameTime(m, args.frameIndex);
   const events = set.annotations.filter((a): a is TemporalAnnotation => a.annotation_type === 'temporal_event' && a.label === label.label_id);
+  const wins = windowsOf(set);
+  if (wins.length && !inWindows(wins, args.frameIndex))
+    throw new ValidationError(`frame ${args.frameIndex} is outside every analysis window; extend a window first`);
+  const cov = coveringIntervals(set, args.frameIndex, label.event_type ?? 'other', label.side, null);
+  if (cov.length) throw new ValidationError(`frame ${args.frameIndex} is inside unobservable interval ${cov[0].start_frame}–${cov[0].end_frame} (${cov[0].reason}); an event cannot be placed there`);
   const duplicate = events.find((e) => e.frame_index === args.frameIndex);
   const nearby = events.filter((e) => e.frame_index !== args.frameIndex && Math.abs(e.frame_index - args.frameIndex) <= p.settings.near_duplicate_frames);
   if (duplicate && !args.override) return { project: p1, duplicate, nearby };
@@ -120,9 +144,9 @@ export function addTemporalEvent(
     confidence: 'certain', visibility: 'visible', notes: '', created_at: at, updated_at: at,
     annotation_type: 'temporal_event', event_type: label.event_type ?? 'other', frame_index: args.frameIndex,
     timestamp_s, pts_ticks, frame_accuracy: m.video.frame_accuracy, contact_type: null,
-    duplicate_override: Boolean(duplicate && args.override),
+    duplicate_override: Boolean(duplicate && args.override), earliest_frame: null, latest_frame: null, flags: [],
   };
-  const s2 = { ...set, annotations: sortAnnotations([...set.annotations, a]) };
+  const s2 = contentChanged({ ...set, annotations: sortAnnotations([...set.annotations, a]) });
   return { project: replaceSet(p1, s2), annotation: a, nearby };
 }
 
@@ -151,7 +175,7 @@ export function addSpatial(
     coordinate_space: COORDINATE_SPACE, frame_index: frame, timestamp_s: t,
     frame_accuracy: m.video ? m.video.frame_accuracy : 'not_applicable', structure_basis: label.basis ?? 'visible_surface',
   };
-  return { project: replaceSet(p1, { ...set, annotations: sortAnnotations([...set.annotations, a]) }), annotation: a };
+  return { project: replaceSet(p1, contentChanged({ ...set, annotations: sortAnnotations([...set.annotations, a]) })), annotation: a };
 }
 
 export function validateGeometry(g: SpatialAnnotation['geometry_type'], c: [number, number][]) {
@@ -161,7 +185,8 @@ export function validateGeometry(g: SpatialAnnotation['geometry_type'], c: [numb
   if (c.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) throw new Error('non-finite coordinate');
 }
 
-const EDITABLE = new Set(['label', 'side', 'camera_side', 'confidence', 'visibility', 'notes', 'frame_index', 'contact_type', 'coordinates', 'structure_basis']);
+const EDITABLE = new Set(['label', 'side', 'camera_side', 'confidence', 'visibility', 'notes', 'frame_index', 'contact_type', 'coordinates',
+  'structure_basis', 'earliest_frame', 'latest_frame', 'flags']);
 
 export function updateAnnotation(p: Project, setId: string, annotationId: string, patch: Partial<Annotation>): Project {
   const set = p.annotation_sets.find((s) => s.set_id === setId);
@@ -186,17 +211,32 @@ export function updateAnnotation(p: Project, setId: string, annotationId: string
     if (next.annotation_type === 'spatial') {
       validateGeometry(next.geometry_type, next.coordinates);
     }
+    if (next.annotation_type === 'temporal_event') {
+      if (patch.visibility === 'not_observable') throw new ValidationError('an unobservable event cannot have a frame; mark an unobservable interval instead');
+      const lo = next.earliest_frame;
+      const hi = next.latest_frame;
+      if ((lo !== null && lo > next.frame_index) || (hi !== null && hi < next.frame_index))
+        throw new ValidationError(`earliest/latest frame must bracket frame ${next.frame_index}`);
+      const n = m.video?.frame_count ?? 1;
+      if ((lo !== null && lo >= n) || (hi !== null && hi >= n)) throw new ValidationError('uncertainty range outside the video');
+      if (patch.frame_index !== undefined) {
+        const wins = windowsOf(set);
+        if (wins.length && !inWindows(wins, next.frame_index)) throw new ValidationError(`frame ${next.frame_index} is outside every analysis window`);
+        if (coveringIntervals(set, next.frame_index, next.event_type, next.side, next.camera_side).length)
+          throw new ValidationError(`frame ${next.frame_index} is inside an unobservable interval`);
+      }
+    }
     return next;
   });
   if (annotations === set.annotations) return p;
-  return replaceSet(p, { ...set, annotations: sortAnnotations(annotations) });
+  return replaceSet(p, contentChanged({ ...set, annotations: sortAnnotations(annotations) }));
 }
 
 export function deleteAnnotation(p: Project, setId: string, annotationId: string): Project {
   const set = p.annotation_sets.find((s) => s.set_id === setId);
   if (!set) throw new Error('unknown set');
   editable(set);
-  return replaceSet(p, { ...set, annotations: set.annotations.filter((a) => a.annotation_id !== annotationId) });
+  return replaceSet(p, contentChanged({ ...set, annotations: set.annotations.filter((a) => a.annotation_id !== annotationId) }));
 }
 
 export function sortAnnotations(a: Annotation[]): Annotation[] {
@@ -210,11 +250,21 @@ export function sortAnnotations(a: Annotation[]): Annotation[] {
  */
 export function setHashPayload(s: AnnotationSet) {
   const { annotator_id, annotated_window, notes, blinded_to_algorithm_output } = s;
+  const v1Only = s.content_hash_version === 1;
   const annotations = s.annotations.map((a) => {
     const { project_id: _p, media_id: _m, set_id: _s, ...rest } = a;
+    if (v1Only && rest.annotation_type === 'temporal_event') {
+      // v1 (schema 1.0.0) payloads predate these fields; they are defaults for such sets
+      const { earliest_frame: _e, latest_frame: _l, flags: _f, ...old } = rest;
+      return old;
+    }
     return rest;
   });
-  return { annotator_id, annotated_window, notes, blinded_to_algorithm_output, annotations };
+  if (v1Only) return { annotator_id, annotated_window, notes, blinded_to_algorithm_output, annotations };
+  return {
+    content_hash_version: 2, annotator_id, annotated_window, notes, blinded_to_algorithm_output, annotations,
+    analysis_windows: s.analysis_windows, unobservable_intervals: s.unobservable_intervals, completion: s.completion,
+  };
 }
 
 export async function setContentHash(s: AnnotationSet): Promise<string> {
@@ -222,11 +272,116 @@ export async function setContentHash(s: AnnotationSet): Promise<string> {
 }
 
 export async function freezeSet(p: Project, setId: string): Promise<Project> {
-  const set = p.annotation_sets.find((s) => s.set_id === setId);
-  if (!set) throw new Error('unknown set');
-  editable(set);
+  const set0 = p.annotation_sets.find((s) => s.set_id === setId);
+  if (!set0) throw new Error('unknown set');
+  editable(set0);
+  const m = mediaById(p, set0.media_id);
+  const issues = validateSet(set0, m, { study: Boolean(p.study) });
+  if (hasErrors(issues)) throw new ValidationError(`cannot freeze: ${issues.filter((i) => i.level === 'error').length} error(s): ${issues.find((i) => i.level === 'error')!.message}`, issues);
+  if (p.study && set0.completion.status !== 'complete') throw new ValidationError('cannot freeze: in a study project the set must first be marked complete');
+  const set = { ...set0, content_hash_version: 2 as const };
   const h = await setContentHash(set);
   return replaceSet(p, { ...set, status: 'frozen', frozen_at: nowIso(), content_sha256: h }, 'freeze_set', `${set.annotator_id} ${set.media_id} sha256=${h}`);
+}
+
+// ------------------------------------------------------------------ analysis windows & unobservable intervals
+
+function setById(p: Project, setId: string): AnnotationSet {
+  const s = p.annotation_sets.find((x) => x.set_id === setId);
+  if (!s) throw new Error('unknown set');
+  editable(s);
+  return s;
+}
+
+export function addWindow(p: Project, mediaId: string, annotatorId: string, start: number, end: number, note = ''): { project: Project; window: AnalysisWindow } {
+  const [p1, s] = ensureSet(p, mediaId, annotatorId);
+  editable(s);
+  const n = mediaById(p, mediaId).video?.frame_count ?? 1;
+  const [a, b] = [Math.min(start, end), Math.max(start, end)];
+  if (a < 0 || b >= n) throw new ValidationError(`window ${a}–${b} outside 0..${n - 1}`);
+  const clash = s.analysis_windows.find((w) => a <= w.end_frame && w.start_frame <= b);
+  if (clash) throw new ValidationError(`window ${a}–${b} overlaps window ${clash.start_frame}–${clash.end_frame}; edit that window instead`);
+  const w: AnalysisWindow = { window_id: newId('win'), start_frame: a, end_frame: b, note };
+  const wins = [...s.analysis_windows, w].sort((x, y) => x.start_frame - y.start_frame);
+  return { project: replaceSet(p1, contentChanged({ ...s, analysis_windows: wins }), 'add_window', `${a}-${b}`), window: w };
+}
+
+export function updateWindow(p: Project, setId: string, windowId: string, patch: Partial<Omit<AnalysisWindow, 'window_id'>>): Project {
+  const s = setById(p, setId);
+  const wins = s.analysis_windows.map((w) => (w.window_id === windowId ? { ...w, ...patch } : w)).sort((x, y) => x.start_frame - y.start_frame);
+  const w = wins.find((x) => x.window_id === windowId)!;
+  const n = mediaById(p, s.media_id).video?.frame_count ?? 1;
+  if (w.start_frame > w.end_frame || w.start_frame < 0 || w.end_frame >= n) throw new ValidationError(`invalid window ${w.start_frame}–${w.end_frame}`);
+  if (wins.some((x) => x.window_id !== windowId && x.start_frame <= w.end_frame && w.start_frame <= x.end_frame)) throw new ValidationError('windows may not overlap');
+  return replaceSet(p, contentChanged({ ...s, analysis_windows: wins }));
+}
+
+export function deleteWindow(p: Project, setId: string, windowId: string): Project {
+  const s = setById(p, setId);
+  return replaceSet(p, contentChanged({ ...s, analysis_windows: s.analysis_windows.filter((w) => w.window_id !== windowId) }));
+}
+
+export function addInterval(
+  p: Project, mediaId: string, annotatorId: string,
+  iv: Omit<UnobservableInterval, 'interval_id'>,
+): { project: Project; interval: UnobservableInterval } {
+  const [p1, s] = ensureSet(p, mediaId, annotatorId);
+  editable(s);
+  const n = mediaById(p, mediaId).video?.frame_count ?? 1;
+  const a = Math.min(iv.start_frame, iv.end_frame);
+  const b = Math.max(iv.start_frame, iv.end_frame);
+  if (a < 0 || b >= n) throw new ValidationError(`interval ${a}–${b} outside 0..${n - 1}`);
+  if (!iv.event_types.length) throw new ValidationError('choose at least one event type');
+  const full: UnobservableInterval = { ...iv, start_frame: a, end_frame: b, interval_id: newId('uno') };
+  const inside = s.annotations.filter((x): x is TemporalAnnotation => x.annotation_type === 'temporal_event'
+    && x.frame_index >= a && x.frame_index <= b && coveringIntervals({ ...s, unobservable_intervals: [full] }, x.frame_index, x.event_type, x.side, x.camera_side).length > 0);
+  if (inside.length) throw new ValidationError(`the interval would contain ${inside.length} annotated event(s) (${inside.map((x) => `${x.label}@${x.frame_index}`).join(', ')}); delete or move them first`);
+  return { project: replaceSet(p1, contentChanged({ ...s, unobservable_intervals: [...s.unobservable_intervals, full].sort((x, y) => x.start_frame - y.start_frame) }), 'add_unobservable', `${a}-${b} ${iv.reason}`), interval: full };
+}
+
+export function updateInterval(p: Project, setId: string, intervalId: string, patch: Partial<Omit<UnobservableInterval, 'interval_id'>>): Project {
+  const s = setById(p, setId);
+  const ivs = s.unobservable_intervals.map((iv) => (iv.interval_id === intervalId ? { ...iv, ...patch } : iv));
+  const iv = ivs.find((x) => x.interval_id === intervalId)!;
+  const n = mediaById(p, s.media_id).video?.frame_count ?? 1;
+  if (iv.start_frame > iv.end_frame || iv.end_frame >= n || iv.start_frame < 0) throw new ValidationError(`invalid interval ${iv.start_frame}–${iv.end_frame}`);
+  if (!iv.event_types.length) throw new ValidationError('choose at least one event type');
+  const next = { ...s, unobservable_intervals: ivs };
+  const clash = s.annotations.find((x) => x.annotation_type === 'temporal_event' && coveringIntervals({ ...next, unobservable_intervals: [iv] }, x.frame_index, x.event_type, x.side, x.camera_side).length);
+  if (clash) throw new ValidationError(`the interval would contain annotated event ${clash.label}@${clash.frame_index}`);
+  return replaceSet(p, contentChanged(next));
+}
+
+export function deleteInterval(p: Project, setId: string, intervalId: string): Project {
+  const s = setById(p, setId);
+  return replaceSet(p, contentChanged({ ...s, unobservable_intervals: s.unobservable_intervals.filter((x) => x.interval_id !== intervalId) }));
+}
+
+/** Declare the set exhaustively annotated inside its windows. Refused while validation has errors. */
+export function markComplete(p: Project, setId: string): Project {
+  const s = setById(p, setId);
+  const issues = validateSet(s, mediaById(p, s.media_id), { study: Boolean(p.study) });
+  if (!windowsOf(s).length && mediaById(p, s.media_id).kind === 'video') throw new ValidationError('define at least one analysis window before marking the set complete');
+  if (hasErrors(issues)) throw new ValidationError(`cannot mark complete: ${issues.find((i) => i.level === 'error')!.message}`, issues);
+  return replaceSet(p, { ...s, completion: { status: 'complete', completed_at: nowIso(), statement: COMPLETION_STATEMENT } }, 'mark_complete', `${s.annotator_id} ${s.media_id}`);
+}
+
+export function reopenSet(p: Project, setId: string): Project {
+  const s = setById(p, setId);
+  return replaceSet(p, { ...s, completion: { status: 'in_progress', completed_at: null, statement: '' } }, 'reopen_set', s.set_id);
+}
+
+export function setReview(p: Project, setId: string, status: 'not_reviewed' | 'in_review' | 'reviewed', reviewerId: string, note = ''): Project {
+  const s = p.annotation_sets.find((x) => x.set_id === setId);
+  if (!s) throw new Error('unknown set');
+  if (p.mode !== 'review') throw new BlindingError('review status is set in a review project');
+  // review status is workflow metadata, not annotation content: allowed on frozen sets
+  return touch({ ...p, annotation_sets: p.annotation_sets.map((x) => (x.set_id === setId ? { ...x, review: { status, reviewed_at: status === 'reviewed' ? nowIso() : null, reviewer_id: reviewerId, note } } : x)) }, 'review_status', `${s.annotator_id} ${status}`);
+}
+
+export function setApplicability(p: Project, mediaId: string, status: 'applicable' | 'not_applicable', reason: string, note = ''): Project {
+  if (status === 'not_applicable' && !reason.trim()) throw new ValidationError('give a reason for "not applicable"');
+  return touch({ ...p, media: p.media.map((m) => (m.media_id === mediaId ? { ...m, applicability: { status, reason, note } } : m)) }, 'applicability', `${mediaId} ${status} ${reason}`);
 }
 
 export async function verifyFrozenSets(p: Project): Promise<string[]> {

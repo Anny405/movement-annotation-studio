@@ -16,12 +16,15 @@
  */
 import { z } from 'zod';
 
-export const PROJECT_SCHEMA = 'mas-project/1.0.0' as const;
-export const ANNOTATION_SCHEMA = 'mas-annotation/1.0.0' as const;
+export const PROJECT_SCHEMA = 'mas-project/1.1.0' as const;
+export const ANNOTATION_SCHEMA = 'mas-annotation/1.1.0' as const;
+/** Older versions accepted on import (no information is lost; 1.0.0 lacks the 1.1 fields, which default). */
+export const PROJECT_SCHEMAS = ['mas-project/1.0.0', 'mas-project/1.1.0'] as const;
+export const ANNOTATION_SCHEMAS = ['mas-annotation/1.0.0', 'mas-annotation/1.1.0'] as const;
 export const EXPORT_SCHEMA = 'mas-export/1.0.0' as const;
 export const COORDINATE_SPACE = 'source_pixels_v1' as const;
 export const APP_NAME = 'movement-annotation-studio';
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 export const Confidence = z.enum(['certain', 'plus_minus_1_frame', 'plus_minus_2_frames', 'ambiguous']);
 export const Visibility = z.enum(['visible', 'partially_occluded', 'occluded', 'not_observable']);
@@ -32,6 +35,11 @@ export const EventType = z.enum(['initial_contact', 'toe_off', 'other']);
 export const StructureBasis = z.enum(['visible_surface', 'visible_landmark', 'estimated_joint_center', 'inferred_internal']);
 export const FrameAccuracy = z.enum(['exact_decode', 'approximate', 'not_applicable']);
 export const MirrorStatus = z.enum(['unknown', 'confirmed_unmirrored', 'confirmed_mirrored']);
+/** Movement Health flag vocabulary (lowerlimb-gait-annotation/0.1.0). */
+export const EventFlag = z.enum(['occluded', 'partially_occluded', 'truncated_at_image_edge', 'motion_blur', 'scuff', 'sliding',
+  'flat_foot_contact', 'forefoot_contact', 'partial_step', 'turn_or_stop', 'low_light', 'other']);
+/** Movement Health DontCareReason vocabulary. */
+export const UnobservableReason = z.enum(['not_visible', 'out_of_frame', 'not_annotatable', 'turn_or_stop', 'other']);
 
 export const LabelDef = z.object({
   label_id: z.string().min(1),
@@ -87,6 +95,12 @@ export const MediaRecord = z.object({
   video: VideoTiming.nullable().default(null),
   mirror_status: MirrorStatus.default('unknown'),
   mirror_verification: z.string().default(''),
+  near_limb_anatomical: Side.nullable().default(null),
+  applicability: z
+    .object({ status: z.enum(['applicable', 'not_applicable']), reason: z.string(), note: z.string() })
+    .default({ status: 'applicable', reason: '', note: '' }),
+  study_clip_id: z.string().nullable().default(null),
+  consent_reference: z.string().default(''),
   conversion: z
     .object({ original_file_name: z.string(), original_sha256: z.string(), tool: z.string(), notes: z.string() })
     .nullable()
@@ -98,7 +112,7 @@ export type MediaRecord = z.infer<typeof MediaRecord>;
 
 const base = {
   annotation_id: z.string().min(1),
-  schema_version: z.literal(ANNOTATION_SCHEMA),
+  schema_version: z.enum(ANNOTATION_SCHEMAS),
   project_id: z.string().min(1),
   media_id: z.string().min(1),
   set_id: z.string().min(1),
@@ -123,6 +137,10 @@ export const TemporalAnnotation = z.object({
   frame_accuracy: FrameAccuracy,
   contact_type: z.enum(['heel', 'flat', 'forefoot', 'unclear']).nullable().default(null),
   duplicate_override: z.boolean().default(false),
+  /** uncertainty range (inclusive) when confidence is not 'certain'; must bracket frame_index */
+  earliest_frame: z.number().int().nonnegative().nullable().default(null),
+  latest_frame: z.number().int().nonnegative().nullable().default(null),
+  flags: z.array(EventFlag).default([]),
 });
 export type TemporalAnnotation = z.infer<typeof TemporalAnnotation>;
 
@@ -142,6 +160,34 @@ export type SpatialAnnotation = z.infer<typeof SpatialAnnotation>;
 export const Annotation = z.discriminatedUnion('annotation_type', [TemporalAnnotation, SpatialAnnotation]);
 export type Annotation = z.infer<typeof Annotation>;
 
+/** A frame range the annotator has committed to annotate exhaustively (inclusive). */
+export const AnalysisWindow = z.object({
+  window_id: z.string().min(1),
+  start_frame: z.number().int().nonnegative(),
+  end_frame: z.number().int().nonnegative(),
+  note: z.string().default(''),
+});
+export type AnalysisWindow = z.infer<typeof AnalysisWindow>;
+
+/**
+ * A frame range in which events of the given types (and side scope) MAY have occurred but cannot be judged.
+ * Maps to Movement Health `dont_care`. side/camera_side null = both sides.
+ */
+export const UnobservableInterval = z.object({
+  interval_id: z.string().min(1),
+  start_frame: z.number().int().nonnegative(),
+  end_frame: z.number().int().nonnegative(),
+  reason: UnobservableReason,
+  event_types: z.array(z.enum(['initial_contact', 'toe_off'])).min(1).default(['initial_contact', 'toe_off']),
+  side: z.enum(['left', 'right']).nullable().default(null),
+  camera_side: z.enum(['near', 'far']).nullable().default(null),
+  note: z.string().default(''),
+});
+export type UnobservableInterval = z.infer<typeof UnobservableInterval>;
+
+export const COMPLETION_STATEMENT =
+  'All observable IC/TO events inside the analysis windows are annotated; periods where events could not be judged are marked as unobservable intervals.';
+
 export const AnnotationSet = z.object({
   set_id: z.string().min(1),
   media_id: z.string().min(1),
@@ -151,16 +197,67 @@ export const AnnotationSet = z.object({
   frozen_at: z.string().nullable().default(null),
   content_sha256: z.string().nullable().default(null),
   blinded_to_algorithm_output: z.boolean().default(true),
-  annotated_window: z.tuple([z.number().int(), z.number().int()]).nullable().default(null),
+  annotated_window: z.tuple([z.number().int(), z.number().int()]).nullable().default(null),   // legacy (1.0.0)
   notes: z.string().default(''),
   annotations: z.array(Annotation),
+  analysis_windows: z.array(AnalysisWindow).default([]),
+  unobservable_intervals: z.array(UnobservableInterval).default([]),
+  completion: z
+    .object({ status: z.enum(['in_progress', 'complete']), completed_at: z.string().nullable(), statement: z.string() })
+    .default({ status: 'in_progress', completed_at: null, statement: '' }),
+  review: z
+    .object({ status: z.enum(['not_reviewed', 'in_review', 'reviewed']), reviewed_at: z.string().nullable(), reviewer_id: z.string(), note: z.string() })
+    .nullable()
+    .default(null),
+  /** 1 = v0.1 payload (annotations only); 2 = adds windows, intervals and completion */
+  content_hash_version: z.union([z.literal(1), z.literal(2)]).default(1),
 });
 export type AnnotationSet = z.infer<typeof AnnotationSet>;
 
 export const ShortcutMap = z.record(z.string(), z.string());
 
+export const StudyClip = z.object({
+  clip_id: z.string().min(1),
+  video_sha256: z.string(),
+  subject: z.string(),
+  data_kind: z.string(),
+  session_id: z.string().default(''),
+  pass_index: z.number().int().default(0),
+  direction: z.string().default(''),
+  near_limb_anatomical: Side.nullable().default(null),
+  mirror_status: MirrorStatus.default('unknown'),
+  mirror_verification: z.string().default(''),
+  consent_reference: z.string().default(''),
+  role: z.enum(['training', 'pilot']),
+  eligible: z.boolean(),
+  reasons: z.array(z.string()).default([]),
+  notes: z.string().default(''),
+});
+export type StudyClip = z.infer<typeof StudyClip>;
+
+export const Study = z.object({
+  study_id: z.string(),
+  manifest_file_name: z.string(),
+  manifest_sha256: z.string(),
+  manifest_format: z.string(),
+  imported_at: z.string(),
+  clips: z.array(StudyClip),
+});
+export type Study = z.infer<typeof Study>;
+
+export const Task = z.object({
+  task_id: z.string(),
+  annotator_id: z.string(),
+  clip_id: z.string(),
+  video_sha256: z.string(),
+  block: z.enum(['training', 'main', 'repeat']),
+  order: z.number().int(),
+  source: z.string(),
+});
+export type Task = z.infer<typeof Task>;
+
 export const Project = z.object({
-  schema_version: z.literal(PROJECT_SCHEMA),
+  schema_version: z.enum(PROJECT_SCHEMAS),
   project_id: z.string().min(1),
   name: z.string().min(1),
   created_at: z.string(),
@@ -177,6 +274,8 @@ export const Project = z.object({
   annotation_sets: z.array(AnnotationSet),
   settings: z.object({ shortcuts: ShortcutMap, near_duplicate_frames: z.number().int().nonnegative().default(3) }),
   log: z.array(z.object({ at: z.string(), action: z.string(), detail: z.string() })).default([]),
+  study: Study.nullable().default(null),
+  tasks: z.array(Task).default([]),
 });
 export type Project = z.infer<typeof Project>;
 
@@ -232,4 +331,5 @@ export const DEFAULT_SHORTCUTS: Record<string, string> = {
   'play:toggle': ' ', 'edit:undo': 'Mod+z', 'edit:redo': 'Mod+Shift+z', 'edit:delete': 'Delete',
   'tool:select': 'v', 'tool:point': 'p', 'tool:polyline': 'l', 'tool:polygon': 'g', 'tool:bbox': 'b',
   'draw:finish': 'Enter', 'draw:cancel': 'Escape', 'event:next': ']', 'event:prev': '[',
+  'window:mark': 'w', 'unobservable:mark': 'u',
 };

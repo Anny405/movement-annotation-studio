@@ -13,7 +13,8 @@ export function videoMedia(n = 240, fps = 60, over: Partial<MediaRecord> = {}): 
   return {
     media_id: 'med_video', kind: 'video', clip_id: 'walk01', file_name: 'walk01.mp4', mime: 'video/mp4', byte_size: 1234,
     sha256: 'a'.repeat(64), width: 640, height: 360, mirror_status: 'unknown', mirror_verification: '', conversion: null,
-    imported_at: '2026-12-02T00:00:00.000Z', warnings: [],
+    imported_at: '2026-12-02T00:00:00.000Z', warnings: [], near_limb_anatomical: null,
+    applicability: { status: 'applicable', reason: '', note: '' }, study_clip_id: null, consent_reference: '',
     video: {
       container: 'iso-bmff', codec: 'avc1.64001f', timescale: 90000, frame_count: n, pts_ticks: ticks, first_pts_ticks: ticks[0],
       timestamp_origin: 'first_presented_frame', duration_s: n / fps, nominal_fps: fps, variable_frame_rate: false,
