@@ -407,6 +407,7 @@ export function makeBlindedPackage(p: Project, annotatorId: string): Project {
     mode: 'blinded_annotator', annotators: [a],
     blinding: { annotator_id: annotatorId, source_project_id: p.project_id, created_at: at, note: 'Contains only this annotator\'s sets; other annotators\' data are not included.' },
     annotation_sets: p.annotation_sets.filter((s) => s.annotator_id === annotatorId),
+    tasks: p.tasks.filter((t) => t.annotator_id === annotatorId),
     log: [{ at, action: 'create_blinded_package', detail: `from ${p.project_id} for ${annotatorId}` }],
   };
 }
