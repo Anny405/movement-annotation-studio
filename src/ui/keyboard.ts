@@ -26,4 +26,5 @@ export const ACTION_TITLES: Record<string, string> = {
   'play:toggle': 'Play / pause', 'edit:undo': 'Undo', 'edit:redo': 'Redo', 'edit:delete': 'Delete selected',
   'tool:select': 'Select tool', 'tool:point': 'Point tool', 'tool:polyline': 'Polyline tool', 'tool:polygon': 'Polygon tool', 'tool:bbox': 'Box tool',
   'draw:finish': 'Finish polyline/polygon', 'draw:cancel': 'Cancel drawing / deselect', 'event:next': 'Next event', 'event:prev': 'Previous event',
+  'window:mark': 'Analysis window start / end', 'unobservable:mark': 'Unobservable interval start / end',
 };

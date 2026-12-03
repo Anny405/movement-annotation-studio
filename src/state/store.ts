@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { frameAtTime } from '../core/frameMap';
 import { History } from '../core/history';
 import {
-  addAnnotator, addMedia, addSpatial, addTemporalEvent, createProject, deleteAnnotation, findSet, freezeSet,
-  makeBlindedPackage, mergeForReview, nowIso, removeMedia, updateAnnotation,
+  addAnnotator, addInterval, addMedia, addSpatial, addTemporalEvent, addWindow, createProject, deleteAnnotation, deleteInterval,
+  deleteWindow, findSet, freezeSet, makeBlindedPackage, markComplete, mergeForReview, nowIso, removeMedia, reopenSet,
+  setApplicability, setReview, updateAnnotation, updateInterval, updateWindow,
 } from '../core/project';
+import type { AnalysisWindow, UnobservableInterval } from '../core/schema';
 import { eventsCsv, exportProject, importProject, spatialCsv, toMovementHealth } from '../core/exports';
 import { canonicalJson } from '../core/hash';
 import type { Annotation, AnnotationSet, Annotator, MediaRecord, Project, SpatialAnnotation } from '../core/schema';
@@ -42,6 +44,9 @@ interface State {
   busy: string | null;
   canUndo: boolean;
   canRedo: boolean;
+  pendingWindowStart: number | null;
+  pendingIntervalStart: number | null;
+  intervalDraft: Pick<UnobservableInterval, 'reason' | 'event_types' | 'side' | 'camera_side' | 'note'>;
 }
 
 const sources = new Map<string, FrameSource>();
@@ -58,6 +63,8 @@ export const useStore = create<State>(() => ({
   project: null, projects: [], annotatorId: null, activeMediaId: null, frame: 0, frameImage: null, frameLoading: false,
   playing: false, speed: 1, selectedId: null, tool: 'select', spatialLabel: null, draft: null, mediaStatus: {},
   savedAt: null, lastExportAt: null, dirtySinceExport: false, saveError: null, toasts: [], busy: null, canUndo: false, canRedo: false,
+  pendingWindowStart: null, pendingIntervalStart: null,
+  intervalDraft: { reason: 'not_visible', event_types: ['initial_contact', 'toe_off'], side: null, camera_side: null, note: '' },
 }));
 
 const get = useStore.getState;
@@ -184,7 +191,7 @@ export const actions = {
     actions.pause();
     const pid = get().project?.project_id;
     if (pid) db.setLastMediaId(pid, mediaId).catch(() => undefined);
-    set({ activeMediaId: mediaId, frame: 0, frameImage: null, selectedId: null, draft: null });
+    set({ activeMediaId: mediaId, frame: 0, frameImage: null, selectedId: null, draft: null, pendingWindowStart: null, pendingIntervalStart: null });
     await actions.seek(0);
   },
 
@@ -393,6 +400,58 @@ export const actions = {
     } catch (e) {
       toast('error', (e as Error).message);
     }
+  },
+
+  /** W: first press marks the window start at the current frame, second press creates the window. */
+  markWindow() {
+    const s = get();
+    const m = currentMedia();
+    if (!s.project || !m?.video || !s.annotatorId) return;
+    if (s.pendingWindowStart === null) {
+      set({ pendingWindowStart: s.frame });
+      return toast('info', `Analysis window starts at frame ${s.frame}. Go to the last frame and press W (or “Window end”).`);
+    }
+    const start = s.pendingWindowStart;
+    if (commit((p) => addWindow(p, m.media_id, s.annotatorId!, start, s.frame).project)) toast('ok', `Analysis window ${Math.min(start, s.frame)}–${Math.max(start, s.frame)} added`);
+    set({ pendingWindowStart: null });
+  },
+  /** U: first press marks the unobservable-interval start, second press creates it with the current draft scope. */
+  markUnobservable() {
+    const s = get();
+    const m = currentMedia();
+    if (!s.project || !m?.video || !s.annotatorId) return;
+    if (s.pendingIntervalStart === null) {
+      set({ pendingIntervalStart: s.frame });
+      return toast('info', `Unobservable interval starts at frame ${s.frame}. Go to its last frame and press U.`);
+    }
+    const start = s.pendingIntervalStart;
+    if (commit((p) => addInterval(p, m.media_id, s.annotatorId!, { ...s.intervalDraft, start_frame: start, end_frame: s.frame }).project))
+      toast('ok', `Unobservable interval ${Math.min(start, s.frame)}–${Math.max(start, s.frame)} (${s.intervalDraft.reason}) added`);
+    set({ pendingIntervalStart: null });
+  },
+  cancelPending() { set({ pendingWindowStart: null, pendingIntervalStart: null }); },
+  setIntervalDraft(patch: Partial<State['intervalDraft']>) { set((s) => ({ intervalDraft: { ...s.intervalDraft, ...patch } })); },
+  updateWindow(setId: string, id: string, patch: Partial<AnalysisWindow>) { commit((p) => updateWindow(p, setId, id, patch)); },
+  deleteWindow(setId: string, id: string) { commit((p) => deleteWindow(p, setId, id)); },
+  updateInterval(setId: string, id: string, patch: Partial<UnobservableInterval>) { commit((p) => updateInterval(p, setId, id, patch)); },
+  deleteInterval(setId: string, id: string) { commit((p) => deleteInterval(p, setId, id)); },
+  markComplete() {
+    const st = currentSet();
+    if (!st) return toast('warn', 'No annotation set for this media and annotator yet');
+    if (commit((p) => markComplete(p, st.set_id))) toast('ok', 'Set marked complete: inside its windows, absence of an event now means “did not occur”.');
+  },
+  reopenSet() {
+    const st = currentSet();
+    if (st) commit((p) => reopenSet(p, st.set_id));
+  },
+  setApplicability(mediaId: string, status: 'applicable' | 'not_applicable', reason: string) {
+    commit((p) => setApplicability(p, mediaId, status, reason));
+  },
+  setMediaNearLimb(mediaId: string, side: 'left' | 'right' | null) {
+    commit((p) => ({ ...p, updated_at: nowIso(), media: p.media.map((m) => (m.media_id === mediaId ? { ...m, near_limb_anatomical: side } : m)) }));
+  },
+  setReview(setId: string, status: 'not_reviewed' | 'in_review' | 'reviewed', note = '') {
+    commit((p) => setReview(p, setId, status, get().annotatorId ?? 'reviewer', note), { undoable: false });
   },
 
   exportBlindedPackage(annotatorId: string) {

@@ -11,7 +11,7 @@ import { canonicalJson, sha256Text } from './hash';
 import { verifyFrozenSets } from './project';
 import { validateSet, windowsOf } from './validate';
 import {
-  APP_NAME, APP_VERSION, EXPORT_SCHEMA, ExportEnvelope, IC_DEFINITION, Project, TO_DEFINITION,
+  APP_NAME, APP_VERSION, DEFAULT_SHORTCUTS, EXPORT_SCHEMA, ExportEnvelope, IC_DEFINITION, Project, TO_DEFINITION,
   type AnnotationSet, type MediaRecord, type SpatialAnnotation, type TemporalAnnotation,
 } from './schema';
 
@@ -67,6 +67,7 @@ export async function importProject(text: string): Promise<ImportResult> {
   if (!parsed.success) throw new Error(`invalid project: ${formatZod(parsed.error)}`);
   if (parsed.data.schema_version !== 'mas-project/1.1.0') warnings.push(`project schema ${parsed.data.schema_version}: upgraded to mas-project/1.1.0 (1.1 fields default; frozen 1.0 sets keep hash v1)`);
   parsed.data.schema_version = 'mas-project/1.1.0';
+  parsed.data.settings.shortcuts = { ...DEFAULT_SHORTCUTS, ...parsed.data.settings.shortcuts };   // new actions get their default keys
   const problems = await verifyFrozenSets(parsed.data);
   if (problems.length) throw new Error(`frozen annotation sets failed integrity checks: ${problems.join('; ')}`);
   for (const s of parsed.data.annotation_sets) {

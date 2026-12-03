@@ -6,6 +6,7 @@ import { Sidebar } from './ui/Sidebar';
 import { Viewer } from './ui/Viewer';
 import { Transport } from './ui/Transport';
 import { Timeline } from './ui/Timeline';
+import { StructureBar } from './ui/StructureBar';
 import { Inspector } from './ui/Inspector';
 import { Toasts } from './ui/Toasts';
 import { StartScreen } from './ui/StartScreen';
@@ -48,13 +49,17 @@ export default function App() {
         case 'edit:undo': return actions.undo();
         case 'edit:redo': return actions.redo();
         case 'edit:delete': return actions.deleteSelected();
-        case 'draw:cancel': return st.draft ? actions.setDraft(null) : actions.select(null);
+        case 'draw:cancel':
+          if (st.pendingWindowStart !== null || st.pendingIntervalStart !== null) return actions.cancelPending();
+          return st.draft ? actions.setDraft(null) : actions.select(null);
         case 'draw:finish': {
           const d = st.draft;
           if (d && st.tool === 'polyline' && d.length >= 2) actions.addSpatial('polyline', d);
           if (d && st.tool === 'polygon' && d.length >= 3) actions.addSpatial('polygon', d);
           return;
         }
+        case 'window:mark': return actions.markWindow();
+        case 'unobservable:mark': return actions.markUnobservable();
         case 'event:next': return jumpEvent(1);
         case 'event:prev': return jumpEvent(-1);
         default:
@@ -84,6 +89,7 @@ export default function App() {
           <>
             <Viewer />
             <Transport />
+            {media.kind === 'video' && <StructureBar />}
             {media.kind === 'video' && <Timeline />}
           </>
         ) : (
