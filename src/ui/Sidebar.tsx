@@ -3,6 +3,7 @@ import { findSet } from '../core/project';
 import type { LabelDef } from '../core/schema';
 import * as db from '../storage/db';
 import { actions, toast, useStore } from '../state/store';
+import { StudyPanel } from './StudyPanel';
 
 function Section({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
@@ -56,6 +57,8 @@ export function Sidebar() {
           {blinded ? 'Blinded package: other annotators’ data are not in this file.' : 'Switching annotator only changes which set you edit. For independent study annotation, give each annotator a blinded package (Study section).'}
         </p>
       </Section>
+
+      <StudyPanel />
 
       <Section title="Media" right={<button className="btn" onClick={() => mediaInput.current?.click()} data-testid="import-media">Import…</button>}>
         <input ref={mediaInput} type="file" multiple accept="video/*,image/*,.mov,.mp4,.m4v" hidden data-testid="media-input"

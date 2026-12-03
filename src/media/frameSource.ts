@@ -25,11 +25,14 @@ export interface FrameSource {
   readonly height: number;
   readonly frameCount: number;
   getFrame(k: number): Promise<DecodedFrame>;
+  /** the frame currently on screen: never closed by cache eviction */
+  protect?(k: number): void;
   dispose(): void;
 }
 
 class Lru {
   private m = new Map<number, ImageBitmap>();
+  protectedKey: number | null = null;
   constructor(private cap: number) {}
   get(k: number) {
     const v = this.m.get(k);
@@ -38,13 +41,20 @@ class Lru {
   }
   set(k: number, v: ImageBitmap) {
     const old = this.m.get(k);
-    if (old && old !== v) old.close();
+    if (old && old !== v) {
+      // keep the bitmap that may already be on screen; the duplicate decode is discarded
+      v.close();
+      this.m.delete(k);
+      this.m.set(k, old);
+      return;
+    }
     this.m.delete(k);
     this.m.set(k, v);
     while (this.m.size > this.cap) {
-      const first = this.m.keys().next().value as number;
-      this.m.get(first)?.close();
-      this.m.delete(first);
+      const victim = [...this.m.keys()].find((key) => key !== this.protectedKey && key !== k);
+      if (victim === undefined) break;
+      this.m.get(victim)?.close();
+      this.m.delete(victim);
     }
   }
   has(k: number) { return this.m.has(k); }
@@ -103,6 +113,8 @@ export class WebCodecsFrameSource implements FrameSource {
   }
 
   get map(): FrameMap { return this.d.frameMap; }
+
+  protect(k: number) { this.cache.protectedKey = k; }
 
   getFrame(k: number): Promise<DecodedFrame> {
     if (k < 0 || k >= this.frameCount) return Promise.reject(new Error(`frame ${k} outside 0..${this.frameCount - 1}`));

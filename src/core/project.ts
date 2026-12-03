@@ -140,7 +140,10 @@ export function addTemporalEvent(
   const at = nowIso();
   const a: TemporalAnnotation = {
     annotation_id: newId('evt'), schema_version: ANNOTATION_SCHEMA, project_id: p.project_id, media_id: m.media_id,
-    set_id: set.set_id, label: label.label_id, annotator_id: args.annotatorId, side: label.side, camera_side: null,
+    set_id: set.set_id, label: label.label_id, annotator_id: args.annotatorId, side: label.side,
+    // near/far follows from the clip's near limb when it is known (editable)
+    camera_side: (m.near_limb_anatomical === 'left' || m.near_limb_anatomical === 'right') && (label.side === 'left' || label.side === 'right')
+      ? (label.side === m.near_limb_anatomical ? 'near' : 'far') : null,
     confidence: 'certain', visibility: 'visible', notes: '', created_at: at, updated_at: at,
     annotation_type: 'temporal_event', event_type: label.event_type ?? 'other', frame_index: args.frameIndex,
     timestamp_s, pts_ticks, frame_accuracy: m.video.frame_accuracy, contact_type: null,

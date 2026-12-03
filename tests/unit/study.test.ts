@@ -106,7 +106,7 @@ describe('reports', () => {
 
 describe('agreement report', () => {
   function twoRaters(): Project {
-    let p = { ...baseProject(), mode: 'review' as const };
+    let p: Project = { ...baseProject(), mode: 'review' };
     p = { ...p, media: p.media.map((m) => (m.media_id === 'med_video' ? { ...m, mirror_status: 'confirmed_unmirrored' as const, near_limb_anatomical: 'right' as const } : m)) };
     p = addWindow(p, 'med_video', 'R1', 0, 200).project;
     p = addWindow(p, 'med_video', 'R2', 5, 220).project;

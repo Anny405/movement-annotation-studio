@@ -7,6 +7,9 @@ import {
   setApplicability, setReview, updateAnnotation, updateInterval, updateWindow,
 } from '../core/project';
 import type { AnalysisWindow, UnobservableInterval } from '../core/schema';
+import { applyStudy, applyTasks, linkMedia, parseManifest, parseWorkOrder, tasksFromManifest } from '../core/study';
+import { exportCheck, exportCheckMarkdown, frameMapCsv, frameMapMarkdown, frameMapReport } from '../core/reports';
+import { agreementMarkdown, agreementReport, disagreementsCsv } from '../core/agreementReport';
 import { eventsCsv, exportProject, importProject, spatialCsv, toMovementHealth } from '../core/exports';
 import { canonicalJson } from '../core/hash';
 import type { Annotation, AnnotationSet, Annotator, MediaRecord, Project, SpatialAnnotation } from '../core/schema';
@@ -146,9 +149,13 @@ export const actions = {
           toast('warn', `${f.name} is already in the project`);
           continue;
         }
-        await db.putMedia(o.record.sha256, f);
-        sources.set(o.record.media_id, o.source);
-        commit((pp) => addMedia(pp, o.record), { undoable: false });
+        const study = get().project!.study;
+        const record = linkMedia(o.record, study);
+        if (study && !study.clips.some((c) => c.video_sha256 === record.sha256))
+          toast('warn', `${f.name} is not in the study manifest (SHA-256 ${record.sha256.slice(0, 12)}…): it can be viewed but not annotated in this study project`);
+        await db.putMedia(record.sha256, f);
+        sources.set(record.media_id, o.source);
+        commit((pp) => addMedia(pp, record), { undoable: false });
         set((s) => ({ mediaStatus: { ...s.mediaStatus, [o.record.media_id]: { state: 'ready', kind: o.source.kind } } }));
         for (const w of o.record.warnings) toast('warn', `${f.name}: ${w}`);
         if (!get().activeMediaId) await actions.selectMedia(o.record.media_id);
@@ -168,6 +175,7 @@ export const actions = {
       if (h !== m.sha256) throw new Error(`${file.name} is not the original file (SHA-256 differs); refusing to relink`);
       const src = await reopen(m, file);
       await db.putMedia(h, file);
+      if (get().frameImage?.mediaId === mediaId) set({ frameImage: null });   // its bitmap belongs to the old source
       sources.get(mediaId)?.dispose();
       sources.set(mediaId, src);
       set((s) => ({ mediaStatus: { ...s.mediaStatus, [mediaId]: { state: 'ready', kind: src.kind } } }));
@@ -216,7 +224,10 @@ export const actions = {
     set({ frameLoading: true });
     try {
       const f = await src.getFrame(kk);
-      if (token === frameToken || get().playing) set({ frameImage: { mediaId: id, index: f.index, bitmap: f.bitmap, exact: f.exact } });
+      if (token === frameToken || get().playing) {
+        src.protect?.(f.index);
+        set({ frameImage: { mediaId: id, index: f.index, bitmap: f.bitmap, exact: f.exact } });
+      }
     } catch (e) {
       if (token === frameToken) toast('error', `Frame ${kk}: ${(e as Error).message}`);
     } finally {
@@ -452,6 +463,64 @@ export const actions = {
   },
   setReview(setId: string, status: 'not_reviewed' | 'in_review' | 'reviewed', note = '') {
     commit((p) => setReview(p, setId, status, get().annotatorId ?? 'reviewer', note), { undoable: false });
+  },
+
+  async importManifest(file: File, allowSynthetic: boolean) {
+    try {
+      const { study, errors } = await parseManifest(await file.text(), file.name, { allowSynthetic });
+      if (commit((p) => applyStudy(p, study), { undoable: false })) {
+        const el = study.clips.filter((c) => c.eligible).length;
+        toast('ok', `Study manifest imported: ${study.clips.length} clips, ${el} eligible, ${study.clips.length - el} not eligible`);
+        errors.forEach((e) => toast('warn', `manifest: ${e}`));
+        await saveNow();
+      }
+    } catch (e) {
+      toast('error', (e as Error).message);
+    }
+  },
+  async importWorkOrder(file: File) {
+    try {
+      const { tasks } = parseWorkOrder(JSON.parse(await file.text()));
+      let warnings: string[] = [];
+      if (commit((p) => { const r = applyTasks(p, tasks); warnings = r.warnings; return r.project; }, { undoable: false })) {
+        toast('ok', `${tasks.length} task(s) imported for ${[...new Set(tasks.map((t) => t.annotator_id))].join(', ')}`);
+        warnings.forEach((w) => toast('warn', w));
+      }
+    } catch (e) {
+      toast('error', (e as Error).message);
+    }
+  },
+  tasksFromManifest() {
+    const p = get().project!;
+    const ids = p.annotators.filter((a) => a.role === 'annotator' && !a.annotator_id.includes('__')).map((a) => a.annotator_id);
+    commit((pp) => applyTasks(pp, tasksFromManifest(pp, ids)).project, { undoable: false });
+  },
+  exportCheckReport() {
+    const p = get().project!;
+    const r = exportCheck(p);
+    download(`${safe(p.name)}.export-check.json`, JSON.stringify(r, null, 1), 'application/json');
+    download(`${safe(p.name)}.export-check.md`, exportCheckMarkdown(r), 'text/markdown');
+  },
+  exportFrameMapReport() {
+    const p = get().project!;
+    const r = frameMapReport(p, { user_agent: navigator.userAgent });
+    download(`${safe(p.name)}.frame-map.json`, JSON.stringify(r, null, 1), 'application/json');
+    download(`${safe(p.name)}.frame-map.md`, frameMapMarkdown(r), 'text/markdown');
+    download(`${safe(p.name)}.frame-map.csv`, frameMapCsv(p), 'text/csv');
+  },
+  exportAgreementReport(setAId: string, setBId: string, tolerance: number) {
+    const p = get().project!;
+    const A = p.annotation_sets.find((x) => x.set_id === setAId)!;
+    const B = p.annotation_sets.find((x) => x.set_id === setBId)!;
+    try {
+      const r = agreementReport(p, A.media_id, A, B, tolerance);
+      const base = `${safe(r.media.clip_id)}.${A.annotator_id}_vs_${B.annotator_id}.tol${tolerance}`;
+      download(`${base}.agreement.json`, JSON.stringify(r, null, 1), 'application/json');
+      download(`${base}.agreement.md`, agreementMarkdown(r), 'text/markdown');
+      download(`${base}.disagreements.csv`, disagreementsCsv(r), 'text/csv');
+    } catch (e) {
+      toast('error', (e as Error).message);
+    }
   },
 
   exportBlindedPackage(annotatorId: string) {

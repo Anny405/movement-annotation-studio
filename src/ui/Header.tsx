@@ -42,6 +42,8 @@ export function Header() {
                 ['Temporal events (CSV)', actions.exportEventsCsv, 'export-events-csv'],
                 ['Spatial annotations (CSV)', actions.exportSpatialCsv, 'export-spatial-csv'],
                 ['Movement Health gait annotation (current video + annotator)', actions.exportMovementHealth, 'export-mh'],
+                ['Export check report (MD + JSON)', actions.exportCheckReport, 'export-check'],
+                ['Frame-map report (MD + JSON + CSV)', actions.exportFrameMapReport, 'export-frame-map'],
               ].map(([label, fn, id]) => (
                 <button key={id as string} className="block w-full rounded px-2 py-1.5 text-left hover:bg-zinc-800" data-testid={id as string} onClick={() => (fn as () => void)()}>{label as string}</button>
               ))}

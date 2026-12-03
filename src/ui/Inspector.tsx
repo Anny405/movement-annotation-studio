@@ -320,7 +320,21 @@ function ReviewPanel() {
           ))}
         </tbody>
       </table>
-      <p className="mt-1 text-[10px] text-zinc-500">Review aid only. The pre-registered X1 statistics run in the research pipeline on the Movement Health export.</p>
+      <div className="mt-2 flex items-center gap-1">
+        <button className="btn btn-primary" onClick={() => actions.exportAgreementReport(A.set_id, B.set_id, tol)} data-testid="export-agreement">Agreement report (MD + JSON + CSV)</button>
+      </div>
+      <div className="mt-2 space-y-1" data-testid="review-status">
+        {sets.map((s) => (
+          <div key={s.set_id} className="flex items-center gap-1">
+            <span className="w-20 truncate">{s.annotator_id}</span>
+            <span className="text-[10px] text-zinc-500">{s.status}{s.completion.status === 'complete' ? ' · complete' : ''}</span>
+            <select className="field ml-auto w-28" value={s.review?.status ?? 'not_reviewed'} onChange={(e) => actions.setReview(s.set_id, e.target.value as never)} data-testid={`review-${s.annotator_id}`}>
+              <option value="not_reviewed">not reviewed</option><option value="in_review">in review</option><option value="reviewed">reviewed</option>
+            </select>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-[10px] text-zinc-500">Review aid only; no acceptance threshold is applied. The pre-registered X1 statistics run in the research pipeline on the Movement Health exports.</p>
     </section>
   );
 }
