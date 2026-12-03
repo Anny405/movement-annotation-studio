@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, sha256Text } from '../../src/core/hash';
-import { exportProject, importProject, toMovementHealth } from '../../src/core/exports';
+import { exportProject, importProject, parseMasNotes, toMovementHealth } from '../../src/core/exports';
 import {
   ValidationError, addInterval, addTemporalEvent, addWindow, deleteInterval, findSet, freezeSet, markComplete, setApplicability,
   updateAnnotation, updateInterval, updateWindow, verifyFrozenSets,
@@ -99,7 +99,7 @@ describe('absence semantics', () => {
   it('study projects require camera sides, completion before freezing, and eligible manifest clips', async () => {
     let p = annotatedWithStructure();
     p = { ...p, study: { study_id: 's', manifest_file_name: 'm.csv', manifest_sha256: 'x', manifest_format: 'x1-manifest/0.1', imported_at: 'now',
-      clips: [{ clip_id: 'walk01', video_sha256: 'a'.repeat(64), subject: 'S001', data_kind: 'participant', session_id: '', pass_index: 0, direction: 'left_to_right',
+      blocked_subject_codes: [], allow_synthetic: false, clips: [{ clip_id: 'walk01', video_sha256: 'a'.repeat(64), subject: 'S001', data_kind: 'participant', session_id: '', pass_index: 0, direction: 'left_to_right',
         near_limb_anatomical: 'right', mirror_status: 'confirmed_unmirrored', mirror_verification: '', consent_reference: 'C-1', role: 'pilot', eligible: true, reasons: [], notes: '' }] } };
     await expect(freezeSet(p, setOf(p).set_id)).rejects.toThrow(/marked complete/);
     const s = setOf(p);
@@ -129,23 +129,33 @@ describe('Movement Health mapping of structure', () => {
     expect(r.warnings).toEqual([]);
     expect(d.annotated_window_frames).toEqual([10, 220]);
     expect(d.dont_care).toEqual([
-      expect.objectContaining({ start_frame: 60, end_frame: 80, reason: 'not_visible', event_types: ['toe_off'], anatomical_side: 'left', camera_side: null }),
+      expect.objectContaining({ start_frame: 60, end_frame: 80, reason: 'not_visible', event_types: ['toe_off'], anatomical_side: 'left', camera_side: 'far' }),
       expect.objectContaining({ start_frame: 121, end_frame: 149, reason: 'not_annotatable', event_types: ['initial_contact', 'toe_off'], anatomical_side: null, camera_side: null }),
     ]);
     const lto = d.events.find((e: any) => e.type === 'toe_off' && e.anatomical_side === 'left');
     expect(lto).toMatchObject({ frame: 52, certainty: 'plus_minus_1_frame', earliest_frame: 51, latest_frame: 53, flags: ['motion_blur'], camera_side: 'far' });
-    expect(d.notes).toContain('completion: complete');
+    const meta = parseMasNotes(d.notes)!;
+    expect(meta).toMatchObject({ mas_notes_version: '1', mas_completion_status: 'complete', mas_set_status: 'in_progress', mas_analysis_windows: '[[10,120],[150,220]]',
+      mas_unobservable_intervals: '1', mas_mirror_status: 'confirmed_unmirrored', mas_near_limb: 'right' });
   });
 
-  it('side scope on unverified media: mapped through the near limb, else exported for both sides with a warning', () => {
+  it('side scope: verified mirror -> anatomical (+ near/far); unverified -> both sides with a warning, even if a near limb is known', () => {
     let p = annotatedWithStructure();
+    expect((toMovementHealth(p, setOf(p)).document as any).dont_care[0]).toMatchObject({ anatomical_side: 'left', camera_side: 'far' });
     p = { ...p, media: p.media.map((m) => (m.media_id === M ? { ...m, mirror_status: 'unknown' as const } : m)) };
-    const viaNear = toMovementHealth(p, setOf(p)).document as any;
-    expect(viaNear.dont_care[0]).toMatchObject({ anatomical_side: null, camera_side: 'far' });      // left = far (near limb right)
-    p = { ...p, media: p.media.map((m) => (m.media_id === M ? { ...m, near_limb_anatomical: null } : m)) };
     const r = toMovementHealth(p, setOf(p));
     expect((r.document as any).dont_care[0]).toMatchObject({ anatomical_side: null, camera_side: null });
     expect(r.warnings.join(' ')).toMatch(/BOTH sides/);
+    // events: no anatomical side and no derived camera side without a verified mirror
+    const ev = (r.document as any).events;
+    expect(ev.every((e: any) => e.anatomical_side === null)).toBe(true);
+  });
+
+  it('camera side is auto-filled from the near limb only for verified mirror status', () => {
+    const unverified = { ...baseProject(), media: baseProject().media.map((m) => (m.media_id === M ? { ...m, near_limb_anatomical: 'right' as const } : m)) };
+    expect(ev(unverified, 'R_IC', 20).annotation!.camera_side).toBeNull();
+    expect(ev(verified(baseProject()), 'R_IC', 20).annotation!.camera_side).toBe('near');
+    expect(ev(verified(baseProject()), 'L_TO', 20).annotation!.camera_side).toBe('far');
   });
 
   it('refuses not-applicable media and warns for incomplete sets', () => {
@@ -169,6 +179,9 @@ describe('Movement Health mapping of structure', () => {
     bad.events[0].frame = 65; bad.events[0].type = 'toe_off'; bad.events[0].anatomical_side = 'left';
     bad.events[1].earliest_frame = 999;
     writeFileSync(join(dir, 'mh_bad.json'), JSON.stringify(bad));
+    const okOut = py(join(dir, 'mh.json')).stdout;
+    expect(okOut).toContain("'completion': 'complete'");
+    expect(okOut).toContain("'set_status': 'frozen'");
     const r = py(join(dir, 'mh_bad.json'));
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/don't-care/);

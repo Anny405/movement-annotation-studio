@@ -212,11 +212,12 @@ export function toMovementHealth(p: Project, s: AnnotationSet, opts: MhExportOpt
     let anatomical: string | null = null;
     let camera: string | null = iv.camera_side;
     if (iv.side) {
-      if (mirrorVerified) anatomical = iv.side;
-      else if (!camera) {
-        const c = cameraFor(iv.side);
-        if (c) camera = c;
-        else warnings.push(`unobservable interval ${iv.interval_id}: ${iv.side}-side scope cannot be expressed without a verified mirror status or known near limb; exported for BOTH sides (conservative)`);
+      if (mirrorVerified) {
+        anatomical = iv.side;
+        if (!camera) camera = cameraFor(iv.side);
+      } else if (!camera) {
+        // without a verified mirror status a left/right scope (and its near/far mapping) may be mirrored
+        warnings.push(`unobservable interval ${iv.interval_id}: ${iv.side}-side scope cannot be verified (mirror status unknown); exported for BOTH sides (conservative)`);
       }
     }
     dontCare.push({ start_frame: iv.start_frame, end_frame: iv.end_frame, reason: iv.reason, event_types: [...iv.event_types],
@@ -229,14 +230,44 @@ export function toMovementHealth(p: Project, s: AnnotationSet, opts: MhExportOpt
     rater_id: s.annotator_id, blinded_to_algorithm_output: s.blinded_to_algorithm_output, consensus_of: [],
     annotated_at: s.frozen_at ?? new Date().toISOString(), tool: `${APP_NAME} ${APP_VERSION}`,
     annotated_window_s: null, annotated_window_frames: window, events, dont_care: dontCare,
-    notes: [`[${APP_NAME}]`, `set_id: ${s.set_id}`, `set_status: ${s.status}`, `content_sha256: ${s.content_sha256 ?? ''}`,
-      `completion: ${s.completion.status}${s.completion.completed_at ? ` at ${s.completion.completed_at}` : ''}`,
-      `analysis_windows: ${wins.map(([a, b]) => `${a}-${b}`).join(', ')}`,
-      `consent_reference: ${m.consent_reference}`, `frame_timing: ${m.video.frame_timing_source}; timescale ${m.video.timescale}`,
-      '[rater notes]', s.notes, ''].join('\n'),
+    notes: masNotes({
+      mas_notes_version: '1', mas_set_id: s.set_id, mas_set_status: s.status, mas_content_sha256: s.content_sha256 ?? '',
+      mas_completion_status: s.completion.status, mas_completed_at: s.completion.completed_at ?? '',
+      mas_analysis_windows: JSON.stringify(windowsOf(s)), mas_unobservable_intervals: String(s.unobservable_intervals.length),
+      mas_mirror_status: m.mirror_status, mas_near_limb: m.near_limb_anatomical ?? 'unknown', mas_frame_accuracy: m.video.frame_accuracy,
+      consent_reference: m.consent_reference, frame_timing: `${m.video.frame_timing_source}; timescale ${m.video.timescale}`,
+    }, s.notes),
   };
   if (n - 1 < window[1]) warnings.push('window exceeds the video');
   return { fileName: `${m.clip_id}.${s.annotator_id}.gait-annotation.json`, document, warnings };
+}
+
+/**
+ * Machine-readable block in the Movement Health `notes` field (the MH schema has no fields for these):
+ *   [movement-annotation-studio]
+ *   key: value            (one per line; keys below; values never contain newlines)
+ *   [rater notes]
+ *   free text
+ * Keys (mas_notes_version 1): mas_set_id, mas_set_status (in_progress|frozen), mas_content_sha256,
+ * mas_completion_status (in_progress|complete), mas_completed_at, mas_analysis_windows (JSON [[start,end],...]),
+ * mas_unobservable_intervals (count; the intervals themselves are the file's dont_care entries),
+ * mas_mirror_status, mas_near_limb, mas_frame_accuracy, consent_reference, frame_timing.
+ */
+export function masNotes(fields: Record<string, string>, raterNotes: string): string {
+  const clean = (v: string) => v.replace(/[\r\n]+/g, ' ').trim();
+  return [`[${APP_NAME}]`, ...Object.entries(fields).map(([k, v]) => `${k}: ${clean(v)}`), '[rater notes]', raterNotes, ''].join('\n');
+}
+
+export function parseMasNotes(notes: string): Record<string, string> | null {
+  const head = `[${APP_NAME}]`;
+  if (!notes.startsWith(head)) return null;
+  const block = notes.slice(head.length).split('[rater notes]')[0];
+  const out: Record<string, string> = {};
+  for (const line of block.split('\n')) {
+    const i = line.indexOf(': ');
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 2).trim();
+  }
+  return out;
 }
 
 export function spatialSummary(a: SpatialAnnotation): string {

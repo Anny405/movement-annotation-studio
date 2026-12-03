@@ -17,7 +17,7 @@
  */
 import { matchSorted } from './review';
 import type { AnnotationSet, MediaRecord, Project, TemporalAnnotation } from './schema';
-import { coveringIntervals, frameStatus, windowsOf } from './validate';
+import { coveringIntervals, frameStatus, intervalApplies, windowsOf } from './validate';
 
 export const REPORT_VERSION = 'mas-agreement-report/1.0.0';
 export const RULES = [
@@ -56,6 +56,7 @@ function stats(d: number[]) {
 export function agreementReport(p: Project, mediaId: string, setA: AnnotationSet, setB: AnnotationSet, toleranceFrames: number) {
   const m: MediaRecord = p.media.find((x) => x.media_id === mediaId)!;
   if (!m.video) throw new Error('agreement reports need a video');
+  if (m.applicability.status === 'not_applicable') throw new Error(`media marked not applicable (${m.applicability.reason}): not compared`);
   if (setA.media_id !== mediaId || setB.media_id !== mediaId) throw new Error('both sets must belong to this video');
   if (!(toleranceFrames >= 0)) throw new Error('tolerance must be >= 0 frames');
   const v = m.video;
@@ -132,6 +133,46 @@ export function agreementReport(p: Project, mediaId: string, setA: AnnotationSet
     for (const e of c2.restX) dis.push({ category: 'ambiguous_one_rater', label, frame_a: null, frame_b: e.frame_index, d_frames: null, d_ms: null, confidence_a: null, confidence_b: 'ambiguous', other_status: otherStatus(setA, e), a_id: null, b_id: e.annotation_id, note: '' });
     counts[label] = { pairs: main.pairs.length, only_a: c2.restY.length + c1.pairs.length, only_b: c1.restY.length + c2.pairs.length };   // strict: conflicts count as unmatched
   }
+  // ---- how much data is excluded from the comparison (events and frames)
+  const frameSet = (ranges: [number, number][]) => { const s = new Set<number>(); for (const [x, y] of ranges) for (let f = Math.max(0, x); f <= Math.min(n - 1, y); f++) s.add(f); return s; };
+  const winFramesA = frameSet(winA.length ? winA : [[0, n - 1]]);
+  const winFramesB = frameSet(winB.length ? winB : [[0, n - 1]]);
+  const cmpFrames = frameSet(window);
+  const allIvs = [...setA.unobservable_intervals, ...setB.unobservable_intervals];
+  const unobsAny = frameSet(allIvs.map((iv) => [iv.start_frame, iv.end_frame] as [number, number]));
+  const near = m.mirror_status !== 'unknown' && (m.near_limb_anatomical === 'left' || m.near_limb_anatomical === 'right') ? m.near_limb_anatomical : null;
+  const unobsByLabel: Record<string, number> = {};
+  for (const l of ['L_IC', 'R_IC', 'L_TO', 'R_TO']) {
+    const type = l.endsWith('IC') ? 'initial_contact' : 'toe_off';
+    const side = l.startsWith('L') ? 'left' : 'right';
+    const cam = near ? (side === near ? 'near' : 'far') : null;
+    let c = 0;
+    for (const f of cmpFrames) if (allIvs.some((iv) => f >= iv.start_frame && f <= iv.end_frame && intervalApplies(iv, type, side, cam))) c++;
+    unobsByLabel[l] = c;
+  }
+  const perAnnotator = (s: AnnotationSet, list: Ev[]) => {
+    const ex = excluded.filter((e) => e.annotator === s.annotator_id);
+    const outside = ex.filter((e) => e.reason.startsWith('outside')).length;
+    const unobs = ex.filter((e) => e.reason.startsWith('inside')).length;
+    const amb = list.length - ex.length - list.filter((e) => e.confidence !== 'ambiguous' && !ex.some((x) => x.id === e.annotation_id)).length;
+    return { events_total: list.length, compared_scorable: list.length - ex.length - amb, ambiguous_not_timed: amb,
+      excluded_outside_comparison_window: outside, excluded_unobservable: unobs,
+      excluded_pct: list.length ? Math.round((1000 * ex.length) / list.length) / 10 : null };
+  };
+  const uncertainPairs = pairs.filter((q) => q.a.confidence !== 'certain' || q.b.confidence !== 'certain').length;
+  const exclusion_summary = {
+    events: { [setA.annotator_id]: perAnnotator(setA, A), [setB.annotator_id]: perAnnotator(setB, B) },
+    frames: {
+      video: n, comparison_window: cmpFrames.size, [`window_${setA.annotator_id}`]: winFramesA.size, [`window_${setB.annotator_id}`]: winFramesB.size,
+      [`dropped_by_intersection_${setA.annotator_id}`]: [...winFramesA].filter((f) => !cmpFrames.has(f)).length,
+      [`dropped_by_intersection_${setB.annotator_id}`]: [...winFramesB].filter((f) => !cmpFrames.has(f)).length,
+      unobservable_any_scope_in_comparison: [...unobsAny].filter((f) => cmpFrames.has(f)).length,
+      unobservable_by_label_in_comparison: unobsByLabel,
+    },
+    pairs_with_uncertain_confidence: uncertainPairs,
+    note: 'Excluded events are not counted as agreement or disagreement. Ambiguous events are listed as disagreements/leftovers, never timed. Unobservable frames are counted per label using each interval\'s scope (near/far mapping only with a verified mirror status).',
+  };
+
   const group = (sel: (lbl: string, e: Ev) => string | null) => {
     const out: Record<string, unknown> = {};
     const keys = new Set<string>();
@@ -157,7 +198,7 @@ export function agreementReport(p: Project, mediaId: string, setA: AnnotationSet
     media: { media_id: m.media_id, clip_id: m.clip_id, sha256: m.sha256, frame_count: n, nominal_fps: v.nominal_fps, frame_accuracy: v.frame_accuracy },
     sets: [setA, setB].map((s) => ({ annotator_id: s.annotator_id, set_id: s.set_id, status: s.status, completion: s.completion.status, content_sha256: s.content_sha256,
       windows: windowsOf(s), unobservable_intervals: s.unobservable_intervals.length, events: evs(s).length })),
-    comparison_window: window, flags,
+    comparison_window: window, flags, exclusion_summary,
     by_label: group((l) => l), by_event_type: group((_, e) => e.event_type), by_side: group((_, e) => (e.side === 'left' || e.side === 'right' ? e.side : null)),
     by_camera_side: group((_, e) => e.camera_side), overall: group(() => 'all'),
     counts_by_label: counts, pairs: pairs.map((q) => ({ label: q.label, frame_a: q.a.frame_index, frame_b: q.b.frame_index, d_frames: q.d_frames, d_ms: q.d_ms, a_id: q.a.annotation_id, b_id: q.b.annotation_id })),
@@ -193,6 +234,12 @@ export function agreementMarkdown(r: AgreementReport): string {
   table('By camera side (A\'s value)', r.by_camera_side);
   L.push('## Disagreements', '', '| Category | Label | Frame A | Frame B | Δ frames | Δ ms | Conf. A | Conf. B | Other annotator at that frame | Note |', '|---|---|---|---|---|---|---|---|---|---|');
   for (const d of r.disagreements) L.push(`| ${d.category} | ${d.label} | ${d.frame_a ?? '—'} | ${d.frame_b ?? '—'} | ${d.d_frames ?? '—'} | ${d.d_ms ?? '—'} | ${d.confidence_a ?? '—'} | ${d.confidence_b ?? '—'} | ${d.other_status ?? '—'} | ${d.note} |`);
+  const xs = r.exclusion_summary;
+  L.push('', '## Data excluded from the comparison', '', `> ${xs.note}`, '', '| Annotator | Events | Compared (scorable) | Ambiguous (not timed) | Excluded: outside comparison window | Excluded: unobservable | Excluded % |', '|---|---|---|---|---|---|---|');
+  for (const [k, v] of Object.entries(xs.events)) L.push(`| ${k} | ${v.events_total} | ${v.compared_scorable} | ${v.ambiguous_not_timed} | ${v.excluded_outside_comparison_window} | ${v.excluded_unobservable} | ${v.excluded_pct ?? '—'} |`);
+  L.push('', '| Frames | Count |', '|---|---|', ...Object.entries(xs.frames).filter(([, v]) => typeof v === 'number').map(([k, v]) => `| ${k} | ${v} |`),
+    ...Object.entries(xs.frames.unobservable_by_label_in_comparison).map(([k, v]) => `| unobservable in comparison window, ${k} | ${v} |`), '',
+    `Pairs involving an uncertain (±1/±2 frame) confidence: ${xs.pairs_with_uncertain_confidence}`);
   L.push('', `## Excluded events (${r.excluded.length})`, '');
   for (const e of r.excluded) L.push(`- ${e.annotator} ${e.label} @ ${e.frame}: ${e.reason}`);
   return `${L.join('\n')}\n`;

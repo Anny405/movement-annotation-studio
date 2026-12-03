@@ -4,7 +4,8 @@
  * The manifest format is the Movement Health X1 manifest (`x1-manifest/0.1`, see the research repository's
  * X1_DATA_MANIFEST_TEMPLATE.csv). Only the columns MAS needs are required; video paths are ignored (media
  * files are matched by SHA-256, never by path). Eligibility applies the same rules as the X1 manifest gate:
- * pseudonymous subject codes, B901/B902 blocked, verified consent (+ coverage and retention for participants),
+ * pseudonymous subject codes, coordinator-entered blocked subject codes (e.g. consent coverage unresolved; never
+ * hard-coded here), verified consent (+ coverage and retention for participants),
  * side view, >= 50 fps, a 64-hex video hash, confirmed timestamps, no failed capture validation, no exclusion.
  */
 import { sha256Text } from './hash';
@@ -13,7 +14,6 @@ import type { MediaRecord, Project, Study, StudyClip, Task } from './schema';
 
 export const MANIFEST_FORMAT = 'x1-manifest/0.1';
 export const REQUIRED_COLUMNS = ['clip_id', 'video_sha256', 'subject_pseudonym', 'data_kind', 'consent_verified', 'consent_reference', 'pilot_role'];
-export const BLOCKED_SUBJECTS = ['B901', 'B902'];
 const PSEUDONYM = /^(S|NP|SYN)\d{3}$/;
 
 export function parseCsv(text: string): string[][] {
@@ -37,14 +37,23 @@ export function parseCsv(text: string): string[][] {
 
 const truthy = (v: string) => ['true', 'yes', '1'].includes(v.trim().toLowerCase());
 
-export interface ManifestOptions { allowSynthetic?: boolean; today?: string }
+export interface ManifestOptions {
+  allowSynthetic?: boolean;
+  today?: string;
+  /** subject codes that must not be annotated (checked against subject_pseudonym and source_subject_code) */
+  blockedSubjects?: string[] | string;
+}
+
+export const normaliseCodes = (codes: string[] | string): string[] =>
+  [...new Set((Array.isArray(codes) ? codes : codes.split(/[\s,;]+/)).map((c) => c.trim().toUpperCase()).filter(Boolean))];
 
 export function eligibilityReasons(r: Record<string, string>, opts: ManifestOptions = {}): string[] {
   const out: string[] = [];
   const g = (k: string) => (r[k] ?? '').trim();
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   if (!PSEUDONYM.test(g('subject_pseudonym'))) out.push(`subject ${JSON.stringify(g('subject_pseudonym'))} is not a pseudonym (S###, NP###, SYN###)`);
-  for (const code of [g('subject_pseudonym'), g('source_subject_code')]) if (BLOCKED_SUBJECTS.includes(code.toUpperCase())) out.push(`subject ${code} is blocked: consent coverage not established`);
+  const blocked = normaliseCodes(opts.blockedSubjects ?? []);
+  for (const code of [g('subject_pseudonym'), g('source_subject_code')]) if (code && blocked.includes(code.toUpperCase())) out.push(`subject ${code} is on the study's blocked list`);
   const kind = g('data_kind');
   if (!['participant', 'non_participant', 'synthetic_test'].includes(kind)) out.push(`data_kind ${JSON.stringify(kind)} unknown`);
   if (kind === 'synthetic_test' && !opts.allowSynthetic) out.push('synthetic_test clip: allowed only when synthetic clips are explicitly allowed');
@@ -97,7 +106,8 @@ export async function parseManifest(text: string, fileName: string, opts: Manife
       role: r.pilot_role === 'training' ? 'training' : 'pilot', eligible: reasons.length === 0, reasons, notes: r.notes ?? '',
     });
   }
-  const study: Study = { study_id: newId('std'), manifest_file_name: fileName, manifest_sha256: await sha256Text(text), manifest_format: MANIFEST_FORMAT, imported_at: nowIso(), clips };
+  const study: Study = { study_id: newId('std'), manifest_file_name: fileName, manifest_sha256: await sha256Text(text), manifest_format: MANIFEST_FORMAT, imported_at: nowIso(),
+    blocked_subject_codes: normaliseCodes(opts.blockedSubjects ?? []), allow_synthetic: Boolean(opts.allowSynthetic), clips };
   return { study, errors };
 }
 

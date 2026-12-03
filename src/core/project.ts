@@ -141,8 +141,9 @@ export function addTemporalEvent(
   const a: TemporalAnnotation = {
     annotation_id: newId('evt'), schema_version: ANNOTATION_SCHEMA, project_id: p.project_id, media_id: m.media_id,
     set_id: set.set_id, label: label.label_id, annotator_id: args.annotatorId, side: label.side,
-    // near/far follows from the clip's near limb when it is known (editable)
-    camera_side: (m.near_limb_anatomical === 'left' || m.near_limb_anatomical === 'right') && (label.side === 'left' || label.side === 'right')
+    // near/far follows from the clip's near limb only when the mirror status is verified
+    // (an unverified left/right could be mirrored); editable
+    camera_side: m.mirror_status !== 'unknown' && (m.near_limb_anatomical === 'left' || m.near_limb_anatomical === 'right') && (label.side === 'left' || label.side === 'right')
       ? (label.side === m.near_limb_anatomical ? 'near' : 'far') : null,
     confidence: 'certain', visibility: 'visible', notes: '', created_at: at, updated_at: at,
     annotation_type: 'temporal_event', event_type: label.event_type ?? 'other', frame_index: args.frameIndex,

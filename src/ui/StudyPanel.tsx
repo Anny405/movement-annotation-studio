@@ -16,6 +16,7 @@ export function StudyPanel() {
   const manifestRef = useRef<HTMLInputElement>(null);
   const woRef = useRef<HTMLInputElement>(null);
   const [allowSynthetic, setAllowSynthetic] = useState(false);
+  const [blocked, setBlocked] = useState('');
   const blinded = p.mode === 'blinded_annotator';
   const tasks = p.tasks.filter((t) => t.annotator_id === annotatorId).sort((a, b) => ['training', 'main', 'repeat'].indexOf(a.block) - ['training', 'main', 'repeat'].indexOf(b.block) || a.order - b.order);
   const st = p.study;
@@ -25,6 +26,7 @@ export function StudyPanel() {
       {st ? (
         <div className="mb-2 text-[11px] text-zinc-400" data-testid="study-summary">
           <div className="truncate" title={st.manifest_sha256}>{st.manifest_file_name}</div>
+          {st.blocked_subject_codes.length > 0 && <div data-testid="blocked-summary">blocked codes: {st.blocked_subject_codes.join(', ')}</div>}
           {st.clips.length} clips · <span className="text-emerald-400">{st.clips.filter((c) => c.eligible).length} eligible</span>
           {st.clips.some((c) => !c.eligible) && <> · <span className="text-red-400">{st.clips.filter((c) => !c.eligible).length} not eligible</span></>}
           <details className="mt-1">
@@ -39,6 +41,9 @@ export function StudyPanel() {
       ) : <p className="mb-2 text-[11px] text-zinc-500">No study manifest. Import one to restrict annotation to eligible, consent-verified clips.</p>}
       {!blinded && (
         <div className="flex flex-col gap-1">
+          <label className="text-[10px] text-zinc-400">Blocked subject codes (comma-separated; e.g. consent coverage unresolved)
+            <input className="field mt-0.5" value={blocked} onChange={(e) => setBlocked(e.target.value)} placeholder="from the study's consent register" data-testid="blocked-codes" />
+          </label>
           <button className="btn" onClick={() => manifestRef.current?.click()} data-testid="import-manifest">Import study manifest (CSV)…</button>
           <label className="flex items-center gap-1 text-[10px] text-zinc-500"><input type="checkbox" checked={allowSynthetic} onChange={(e) => setAllowSynthetic(e.target.checked)} data-testid="allow-synthetic" />allow synthetic test clips (software tests only)</label>
           <button className="btn" disabled={!st} onClick={() => woRef.current?.click()} data-testid="import-work-order">Import X1 work order (JSON)…</button>
@@ -46,7 +51,7 @@ export function StudyPanel() {
         </div>
       )}
       <input ref={manifestRef} type="file" accept=".csv,text/csv" hidden data-testid="manifest-input"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) actions.importManifest(f, allowSynthetic); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) actions.importManifest(f, allowSynthetic, blocked); }} />
       <input ref={woRef} type="file" accept=".json,application/json" hidden data-testid="work-order-input"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) actions.importWorkOrder(f); }} />
       {tasks.length > 0 && (

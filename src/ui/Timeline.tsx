@@ -122,7 +122,7 @@ export function Timeline() {
             const mine = set.annotator_id === annotatorId;
             const media0 = p.media.find((mm) => mm.media_id === set.media_id)!;
             const near = media0.near_limb_anatomical;
-            const rowCamera = near === 'left' || near === 'right' ? (label.side === near ? 'near' : 'far') : null;
+            const rowCamera = media0.mirror_status !== 'unknown' && (near === 'left' || near === 'right') ? (label.side === near ? 'near' : 'far') : null;
             const ivs = set.unobservable_intervals.filter((iv) => iv.end_frame >= a && iv.start_frame <= b && intervalApplies(iv, label.event_type ?? '', label.side, rowCamera));
             return (
               <g key={`${set.set_id}-${label.label_id}`}>

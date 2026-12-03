@@ -94,7 +94,8 @@ test.describe('research structure (P0)', () => {
     expect(d.annotated_window_frames).toEqual([10, 200]);
     expect(d.dont_care).toEqual([expect.objectContaining({ start_frame: 60, end_frame: 80, reason: 'not_visible', event_types: ['toe_off'], anatomical_side: 'left' })]);
     expect(d.events.find((e: any) => e.frame === 52)).toMatchObject({ type: 'toe_off', certainty: 'plus_minus_1_frame', earliest_frame: 51, latest_frame: 53, flags: ['motion_blur'] });
-    expect(d.notes).toContain('completion: complete');
+    expect(d.notes).toContain('mas_completion_status: complete');
+    expect(d.notes).toContain('mas_set_status: frozen');
     if (process.env.MH_LOWERLIMB_SRC) {
       const out = execFileSync('python3', [resolve(ROOT, 'tools/check_mh_compat.py'), '--lowerlimb-src', process.env.MH_LOWERLIMB_SRC, '--export', exp, '--synthetic', mh], { encoding: 'utf8' });
       writeFileSync(info.outputPath('compat.txt'), out);
@@ -180,6 +181,7 @@ test.describe('research pilot workflow (P1 + P2)', () => {
     // coordinator
     await newProject(page, 'Pilot coordinator', 'COORD');
     await page.getByTestId('allow-synthetic').check();
+    await page.getByTestId('blocked-codes').fill('B901');
     await page.getByTestId('manifest-input').setInputFiles(manifest);
     await expect(page.getByTestId('study-summary')).toContainText('2 clips');
     await expect(page.getByTestId('study-summary')).toContainText('1 eligible');

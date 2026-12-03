@@ -30,11 +30,12 @@ describe('study manifest', () => {
       { clip_id: 'c5', video_sha256: 'e'.repeat(64), subject_pseudonym: 'Jane', data_kind: 'synthetic_test' },
       { clip_id: 'c6', video_sha256: 'f'.repeat(64), exclusion_reason: 'turned' },
       { clip_id: 'walk01', video_sha256: '0'.repeat(64) },
-    ), 'm.csv', { today: '2026-12-03' });
+    ), 'm.csv', { today: '2026-12-03', blockedSubjects: 'b901, B902' });
     expect(errors).toEqual(['duplicate clip_id walk01']);
+    expect(study.blocked_subject_codes).toEqual(['B901', 'B902']);
     const r = Object.fromEntries(study.clips.map((c) => [c.clip_id, c.reasons.join(' | ')]));
     expect(r.walk01).toBe('');
-    expect(r.c2).toMatch(/B901 is blocked/);
+    expect(r.c2).toMatch(/B901 is on the study's blocked list/);
     expect(r.c3).toMatch(/consent not verified/);
     expect(r.c4).toMatch(/retention period has ended/);
     expect(r.c5).toMatch(/not a pseudonym.*synthetic_test clip/);
@@ -149,6 +150,19 @@ describe('agreement report', () => {
     expect(disagreementsCsv(r).trim().split('\n')).toHaveLength(1 + r.disagreements.length);
     const tight = agreementReport(p, 'med_video', A, B, 2);
     expect(tight.disagreements.some((d) => d.category === 'only_a' && d.label === 'L_TO' && d.frame_a === 60)).toBe(true);
+  });
+
+  it('reports how much data is excluded (events and frames) and refuses not-applicable media', () => {
+    const p = twoRaters();
+    const r = agreementReport(p, 'med_video', findSet(p, 'med_video', 'R1')!, findSet(p, 'med_video', 'R2')!, 6);
+    const x = r.exclusion_summary;
+    expect(x.events.R1).toEqual({ events_total: 8, compared_scorable: 6, ambiguous_not_timed: 0, excluded_outside_comparison_window: 1, excluded_unobservable: 1, excluded_pct: 25 });
+    expect(x.events.R2).toEqual({ events_total: 5, compared_scorable: 4, ambiguous_not_timed: 1, excluded_outside_comparison_window: 0, excluded_unobservable: 0, excluded_pct: 0 });
+    expect(x.frames).toMatchObject({ video: 240, comparison_window: 196, window_R1: 201, window_R2: 216, dropped_by_intersection_R1: 5, dropped_by_intersection_R2: 20,
+      unobservable_any_scope_in_comparison: 21, unobservable_by_label_in_comparison: { L_IC: 0, R_IC: 0, L_TO: 21, R_TO: 0 } });
+    expect(agreementMarkdown(r)).toContain('Data excluded from the comparison');
+    const na = { ...p, media: p.media.map((m) => (m.media_id === 'med_video' ? { ...m, applicability: { status: 'not_applicable' as const, reason: 'turned', note: '' } } : m)) };
+    expect(() => agreementReport(na, 'med_video', findSet(p, 'med_video', 'R1')!, findSet(p, 'med_video', 'R2')!, 6)).toThrow(/not applicable/);
   });
 
   it('reports no_event for the other annotator only when that set is complete', () => {

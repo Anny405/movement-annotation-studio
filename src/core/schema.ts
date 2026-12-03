@@ -241,6 +241,9 @@ export const Study = z.object({
   manifest_sha256: z.string(),
   manifest_format: z.string(),
   imported_at: z.string(),
+  /** coordinator-entered subject codes that must not be annotated (stored with the study, never in code) */
+  blocked_subject_codes: z.array(z.string()).default([]),
+  allow_synthetic: z.boolean().default(false),
   clips: z.array(StudyClip),
 });
 export type Study = z.infer<typeof Study>;

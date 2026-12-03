@@ -294,6 +294,19 @@ def validate_project(p: dict, r: Report):
                  "frozen_sets": sum(s.get("status") == "frozen" for s in p["annotation_sets"])}
 
 
+def parse_mas_notes(notes: str):
+    """The machine-readable block written by MAS into Movement Health `notes` (mas_notes_version 1)."""
+    head = "[movement-annotation-studio]"
+    if not isinstance(notes, str) or not notes.startswith(head):
+        return None
+    out = {}
+    for line in notes[len(head):].split("[rater notes]")[0].splitlines():
+        if ": " in line:
+            k, v = line.split(": ", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
 def validate_mh(d: dict, r: Report):
     r.kind = "lowerlimb-gait-annotation"
     if d.get("schema_version") != "lowerlimb-gait-annotation/0.1.0":
@@ -351,7 +364,16 @@ def validate_mh(d: dict, r: Report):
             r.err(f"{eid}: unknown flag")
         if e.get("certainty") == "ambiguous" and not e.get("flags") and not str(e.get("note", "")).strip():
             r.err(f"{eid}: ambiguous event needs a flag or a note")
-    r.summary = {"events": len(d.get("events", [])), "rater_id": d.get("rater_id"), "clip_id": d.get("clip_id")}
+    meta = parse_mas_notes(d.get("notes", ""))
+    if meta is None:
+        r.warn("no Movement Annotation Studio block in notes (not exported by MAS, or edited)")
+    else:
+        if meta.get("mas_completion_status") != "complete":
+            r.warn("annotation set not marked complete: absence of events is not interpretable")
+        if meta.get("mas_set_status") != "frozen":
+            r.warn("annotation set not frozen")
+    r.summary = {"events": len(d.get("events", [])), "dont_care": len(dcs), "rater_id": d.get("rater_id"), "clip_id": d.get("clip_id"),
+                 "completion": (meta or {}).get("mas_completion_status"), "set_status": (meta or {}).get("mas_set_status")}
 
 
 def validate_file(path: Path) -> Report:

@@ -465,9 +465,9 @@ export const actions = {
     commit((p) => setReview(p, setId, status, get().annotatorId ?? 'reviewer', note), { undoable: false });
   },
 
-  async importManifest(file: File, allowSynthetic: boolean) {
+  async importManifest(file: File, allowSynthetic: boolean, blockedSubjects: string) {
     try {
-      const { study, errors } = await parseManifest(await file.text(), file.name, { allowSynthetic });
+      const { study, errors } = await parseManifest(await file.text(), file.name, { allowSynthetic, blockedSubjects: blockedSubjects ? blockedSubjects.split(/[\s,;]+/) : [] });
       if (commit((p) => applyStudy(p, study), { undoable: false })) {
         const el = study.clips.filter((c) => c.eligible).length;
         toast('ok', `Study manifest imported: ${study.clips.length} clips, ${el} eligible, ${study.clips.length - el} not eligible`);
