@@ -24,7 +24,7 @@ export function Transport() {
         <button className="btn" onClick={() => actions.step(1)} title="Next frame (→)" data-testid="next-frame">1 ▶</button>
         <button className="btn" onClick={() => actions.step(10)} title="Forward 10 (Shift+→)" data-testid="fwd10">+10</button>
         <button className="btn" onClick={() => actions.step(v.frame_count - 1 - frame)} title="Last frame" data-testid="last-frame">⏭</button>
-        <select className="field w-20" value={speed} onChange={(e) => actions.setSpeed(Number(e.target.value))} data-testid="speed">
+        <select className="field !w-20" value={speed} onChange={(e) => actions.setSpeed(Number(e.target.value))} data-testid="speed">
           {[0.1, 0.25, 0.5, 1, 1.5, 2].map((s) => <option key={s} value={s}>{s}×</option>)}
         </select>
       </div>
@@ -34,7 +34,7 @@ export function Transport() {
         <span className="ml-2 text-zinc-500" title="raw presentation timestamp (ticks) / timescale">pts {v.pts_ticks[frame]}/{v.timescale}</span>
       </div>
       <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); const k = Number(goto); if (Number.isInteger(k)) actions.seek(k); setGoto(''); }}>
-        <input className="field w-20" placeholder="go to frame" value={goto} onChange={(e) => setGoto(e.target.value)} data-testid="goto-frame" />
+        <input className="field !w-20" placeholder="go to #" value={goto} onChange={(e) => setGoto(e.target.value)} data-testid="goto-frame" />
       </form>
       <div className="ml-auto flex items-center gap-1">
         {temporal.map((l) => (

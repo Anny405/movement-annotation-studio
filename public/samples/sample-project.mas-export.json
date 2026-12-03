@@ -3,23 +3,23 @@
  "exported_at": "2026-12-02T12:00:00.000Z",
  "exported_by": {
   "app": "movement-annotation-studio",
-  "version": "0.1.0"
+  "version": "0.2.0"
  },
  "provenance": {
   "project_id": "prj_sample_synthetic",
-  "project_content_sha256": "161e96f61b82bbe8964ac8368c4ceb570ad0b543f9955e2b9e9996808a7adeec",
+  "project_content_sha256": "f8361ce90421939e71fbb952cb11c6cdadb316a70af69c48534d2027663676e5",
   "includes_media_bytes": false,
   "note": "Annotations and media metadata only. Media files are identified by SHA-256 and must be relinked on import."
  },
  "project": {
-  "schema_version": "mas-project/1.0.0",
+  "schema_version": "mas-project/1.1.0",
   "project_id": "prj_sample_synthetic",
   "name": "Sample project (synthetic, demo annotations)",
   "created_at": "2026-12-02T12:00:00.000Z",
-  "updated_at": "2026-12-03T19:10:52.149Z",
+  "updated_at": "2026-12-03T20:07:40.001Z",
   "app": {
    "name": "movement-annotation-studio",
-   "version": "0.1.0"
+   "version": "0.2.0"
   },
   "mode": "standard",
   "blinding": null,
@@ -225,6 +225,14 @@
     "conversion": null,
     "imported_at": "2026-12-02T12:00:00.000Z",
     "warnings": [],
+    "near_limb_anatomical": "right",
+    "applicability": {
+     "status": "applicable",
+     "reason": "",
+     "note": ""
+    },
+    "study_clip_id": null,
+    "consent_reference": "synthetic sample (no person)",
     "video": {
      "container": "iso-bmff",
      "codec": "avc1.64001f",
@@ -498,11 +506,11 @@
   ],
   "annotation_sets": [
    {
-    "set_id": "set_8c153a1542ed422e8849",
+    "set_id": "set_cb47fc9956424bf5b62b",
     "media_id": "med_sample_walk",
     "annotator_id": "demo",
     "status": "in_progress",
-    "created_at": "2026-12-03T19:10:52.144Z",
+    "created_at": "2026-12-03T20:07:39.996Z",
     "frozen_at": null,
     "content_sha256": null,
     "blinded_to_algorithm_output": true,
@@ -510,11 +518,11 @@
     "notes": "",
     "annotations": [
      {
-      "annotation_id": "shp_817b1e61415b4968af13",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "shp_5b33aead2009420db5ff",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "foot_outline",
       "annotator_id": "demo",
       "side": null,
@@ -522,8 +530,8 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:39.996Z",
       "annotation_type": "spatial",
       "geometry_type": "polyline",
       "coordinates": [
@@ -547,11 +555,11 @@
       "structure_basis": "visible_surface"
      },
      {
-      "annotation_id": "evt_dc90cbec6dce4de48721",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "evt_549c3972ad2e4bcf8261",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "R_IC",
       "annotator_id": "demo",
       "side": "right",
@@ -559,23 +567,26 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "DEMO annotation for the synthetic sample; not ground truth",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:40.001Z",
       "annotation_type": "temporal_event",
       "event_type": "initial_contact",
       "frame_index": 14,
       "timestamp_s": 0.23333333333333334,
       "pts_ticks": 24000,
       "frame_accuracy": "exact_decode",
-      "contact_type": null,
-      "duplicate_override": false
+      "contact_type": "heel",
+      "duplicate_override": false,
+      "earliest_frame": null,
+      "latest_frame": null,
+      "flags": []
      },
      {
-      "annotation_id": "evt_cf48f3b264df47d3aff8",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "evt_2ed6bc827d3d47748389",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "L_TO",
       "annotator_id": "demo",
       "side": "left",
@@ -583,8 +594,8 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "DEMO annotation for the synthetic sample; not ground truth",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:39.996Z",
       "annotation_type": "temporal_event",
       "event_type": "toe_off",
       "frame_index": 22,
@@ -592,14 +603,17 @@
       "pts_ticks": 36000,
       "frame_accuracy": "exact_decode",
       "contact_type": null,
-      "duplicate_override": false
+      "duplicate_override": false,
+      "earliest_frame": null,
+      "latest_frame": null,
+      "flags": []
      },
      {
-      "annotation_id": "evt_11cbaa478c9646a9a011",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "evt_f5d5d8218e5f406e8584",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "L_IC",
       "annotator_id": "demo",
       "side": "left",
@@ -607,23 +621,26 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "DEMO annotation for the synthetic sample; not ground truth",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:40.001Z",
       "annotation_type": "temporal_event",
       "event_type": "initial_contact",
       "frame_index": 47,
       "timestamp_s": 0.7833333333333333,
       "pts_ticks": 73500,
       "frame_accuracy": "exact_decode",
-      "contact_type": null,
-      "duplicate_override": false
+      "contact_type": "heel",
+      "duplicate_override": false,
+      "earliest_frame": null,
+      "latest_frame": null,
+      "flags": []
      },
      {
-      "annotation_id": "evt_98dc0d9abd5a45738e53",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "evt_95149188a6314f34b43d",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "R_TO",
       "annotator_id": "demo",
       "side": "right",
@@ -631,8 +648,8 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "DEMO annotation for the synthetic sample; not ground truth",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:39.996Z",
       "annotation_type": "temporal_event",
       "event_type": "toe_off",
       "frame_index": 52,
@@ -640,14 +657,17 @@
       "pts_ticks": 81000,
       "frame_accuracy": "exact_decode",
       "contact_type": null,
-      "duplicate_override": false
+      "duplicate_override": false,
+      "earliest_frame": null,
+      "latest_frame": null,
+      "flags": []
      },
      {
-      "annotation_id": "evt_993a83d407bf4f1ab526",
-      "schema_version": "mas-annotation/1.0.0",
+      "annotation_id": "evt_d8d0e74854a04dd2a6fc",
+      "schema_version": "mas-annotation/1.1.0",
       "project_id": "prj_sample_synthetic",
       "media_id": "med_sample_walk",
-      "set_id": "set_8c153a1542ed422e8849",
+      "set_id": "set_cb47fc9956424bf5b62b",
       "label": "R_IC",
       "annotator_id": "demo",
       "side": "right",
@@ -655,18 +675,37 @@
       "confidence": "certain",
       "visibility": "visible",
       "notes": "DEMO annotation for the synthetic sample; not ground truth",
-      "created_at": "2026-12-03T19:10:52.144Z",
-      "updated_at": "2026-12-03T19:10:52.144Z",
+      "created_at": "2026-12-03T20:07:39.996Z",
+      "updated_at": "2026-12-03T20:07:40.001Z",
       "annotation_type": "temporal_event",
       "event_type": "initial_contact",
       "frame_index": 80,
       "timestamp_s": 1.3333333333333333,
       "pts_ticks": 123000,
       "frame_accuracy": "exact_decode",
-      "contact_type": null,
-      "duplicate_override": false
+      "contact_type": "heel",
+      "duplicate_override": false,
+      "earliest_frame": null,
+      "latest_frame": null,
+      "flags": []
      }
-    ]
+    ],
+    "analysis_windows": [
+     {
+      "window_id": "win_e381086217dd4d9cb351",
+      "start_frame": 5,
+      "end_frame": 100,
+      "note": "demo window"
+     }
+    ],
+    "unobservable_intervals": [],
+    "completion": {
+     "status": "complete",
+     "completed_at": "2026-12-03T20:07:40.001Z",
+     "statement": "All observable IC/TO events inside the analysis windows are annotated; periods where events could not be judged are marked as unobservable intervals."
+    },
+    "review": null,
+    "content_hash_version": 2
    }
   ],
   "settings": {
@@ -691,7 +730,9 @@
     "draw:finish": "Enter",
     "draw:cancel": "Escape",
     "event:next": "]",
-    "event:prev": "["
+    "event:prev": "[",
+    "window:mark": "w",
+    "unobservable:mark": "u"
    },
    "near_duplicate_frames": 3
   },
@@ -701,6 +742,8 @@
     "action": "create_sample",
     "detail": "scripts/make_sample_project.ts"
    }
-  ]
+  ],
+  "study": null,
+  "tasks": []
  }
 }

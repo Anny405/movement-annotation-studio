@@ -4,7 +4,7 @@
 - `src/core/schema.ts` (zod), used on every import;
 - `tools/validate_export.py`, an independent stdlib validator.
 
-**Versions:** `mas-project/1.0.0`, `mas-annotation/1.0.0`, `mas-export/1.0.0`, coordinate space `source_pixels_v1`.
+**Versions:** `mas-project/1.1.0`, `mas-annotation/1.1.0`, `mas-export/1.0.0`, coordinate space `source_pixels_v1`. Documents of version 1.0.0 are imported and upgraded in place (the 1.1 fields get defaults; sets frozen under 1.0.0 keep content-hash version 1 and still verify).
 
 **Compatibility rules:**
 - Minor versions only add optional fields with defaults.
@@ -27,6 +27,30 @@
 | `visibility` | `visible`, `partially_occluded`, `occluded`, `not_observable` |
 | `structure_basis` (spatial) | `visible_surface`, `visible_landmark`, `estimated_joint_center`, `inferred_internal`: separates what is seen from what is inferred |
 | Times | ISO-8601 UTC strings |
+
+## Research structure (1.1.0)
+
+| Field | Where | Meaning |
+|---|---|---|
+| `earliest_frame`, `latest_frame` | temporal event | Inclusive plausible range when the frame is uncertain; must bracket `frame_index` |
+| `flags[]` | temporal event | Movement Health vocabulary: occluded, partially_occluded, truncated_at_image_edge, motion_blur, scuff, sliding, flat_foot_contact, forefoot_contact, partial_step, turn_or_stop, low_light, other. An `ambiguous` event needs a flag or a note |
+| `analysis_windows[]` `{window_id, start_frame, end_frame, note}` | set | Frame ranges the annotator commits to annotate exhaustively. They may not overlap; events must lie inside one |
+| `unobservable_intervals[]` `{interval_id, start_frame, end_frame, reason, event_types, side, camera_side, note}` | set | Events of these types (and side scope; `null` = both) may have occurred but cannot be judged. Reasons: not_visible, out_of_frame, not_annotatable, turn_or_stop, other. Events cannot lie inside an applicable interval |
+| `completion {status, completed_at, statement}` | set | `complete` = all observable events inside the windows are annotated. Any content edit re-opens it |
+| `review {status, reviewed_at, reviewer_id, note}` | set | Review workflow state (review projects; allowed on frozen sets; not part of the content hash) |
+| `content_hash_version` | set | 1 = v0.1 payload; 2 = also covers windows, intervals and completion |
+| `applicability {status, reason, note}` | media | `not_applicable` blocks annotation and the Movement Health export |
+| `near_limb_anatomical`, `study_clip_id`, `consent_reference` | media | Filled from the study manifest (matched by SHA-256) |
+| `study`, `tasks[]` | project | Imported manifest (clips, eligibility, manifest SHA-256) and work-order tasks |
+
+**Absence semantics** (`src/core/validate.ts::frameStatus`):
+- *event*: an event of this type and side is annotated at the frame;
+- *no_event*: the frame is inside a window of a **complete** set and outside applicable intervals;
+- *unobservable*: inside an applicable interval;
+- *not_annotated*: outside the windows, or the set is not complete;
+- *not_applicable*: the media is not applicable.
+
+Only *no_event* means "did not occur".
 
 ## Temporal event (`annotation_type: "temporal_event"`)
 
@@ -65,7 +89,7 @@ One set exists per media × annotator: `set_id`, `media_id`, `annotator_id`, `st
 - with `project_id`, `media_id` and `set_id` removed from each annotation, so a review merge that re-maps ids keeps the hash valid.
 
 **Canonical JSON:**
-- keys sorted;
+- keys sorted (for version 2 the payload also contains `content_hash_version`, `analysis_windows`, `unobservable_intervals` and `completion`);
 - no whitespace;
 - numbers written as JavaScript writes them.
 

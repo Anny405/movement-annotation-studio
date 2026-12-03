@@ -52,8 +52,9 @@ To produce a static build: `npm run build` (writes `dist/`; serve it with any st
    - frame index (the timestamp updates automatically);
    - label, anatomical side, near/far camera side, visibility, confidence (certain / ±1 / ±2 frames / ambiguous), contact type, notes.
    - **Delete** removes the event; `⌘/Ctrl+Z` and `⌘/Ctrl+Shift+Z` undo and redo.
-7. **Duplicates:** an identical label on the same frame is refused. Press **Alt+key**, or click **Add anyway**, to add one on purpose (recorded as `duplicate_override`). Events of the same label within 3 frames produce a notice.
-8. **Saving and exporting:** the project is autosaved locally. Use **Export ▾ → Project file (JSON, backup)** for a durable copy, and **Movement Health gait annotation** for the research pipeline.
+7. **Windows and unobservable periods:** press `W` at the first and last frame of an **analysis window**, and `U` around periods where events **cannot be judged** (choose the reason, event types and foot first). Inside the windows of a set marked **complete**, a missing event means "did not occur". Outside the windows, or in an unobservable interval, nothing is claimed.
+8. **Duplicates:** an identical label on the same frame is refused. Press **Alt+key**, or click **Add anyway**, to add one on purpose (recorded as `duplicate_override`). Events of the same label within 3 frames produce a notice.
+9. **Saving and exporting:** the project is autosaved locally. Use **Export ▾ → Project file (JSON, backup)** for a durable copy, and **Movement Health gait annotation** for the research pipeline.
 
 All shortcuts can be changed under **Shortcuts**.
 
@@ -76,6 +77,15 @@ All shortcuts can be changed under **Shortcuts**.
 - They are independent of zoom, pan and display size.
 - Every label carries a **basis**: visible surface, visible landmark, estimated joint centre, or inferred internal. Visual identification is therefore kept apart from inferred anatomy.
 
+## Research pilot (two independent annotators)
+
+The full procedure is in [docs/PILOT_GUIDE.md](docs/PILOT_GUIDE.md):
+- the authorisation gate before the first real recording;
+- study manifest and X1 work orders → task lists;
+- blinded packages, completion and freezing;
+- review, the agreement report (descriptive; no thresholds), the export check and frame-map reports;
+- backup and restore.
+
 ## Multiple annotators and blinding (X1-style studies)
 
 1. **The study coordinator** creates the project, imports the videos and adds the annotators (pseudonymous IDs, e.g. `R1`, `R2`).
@@ -92,7 +102,9 @@ The pre-registered inter-rater analysis runs in the research pipeline, on the Mo
 | Project file `*.mas-export.json` | The whole project (`mas-export/1.0.0`), with provenance and content hash. **No media bytes** |
 | Temporal events CSV | One row per event: frame, timestamp, raw PTS and timescale, side, camera side, confidence, visibility… |
 | Spatial CSV | One row per shape: geometry, coordinates (JSON), frame, source resolution, basis… |
-| Movement Health gait annotation | `lowerlimb-gait-annotation/0.1.0`, one file per video × annotator. It loads unchanged with `lowerlimb.gait.bench.annotations.load_annotation_set` |
+| Movement Health gait annotation | `lowerlimb-gait-annotation/0.1.0`, one file per video × annotator (windows, `dont_care`, ranges, flags). It loads unchanged with `load_annotation_set`; check it with `tools/check_mh_compat.py` |
+| Agreement report | Per video and annotator pair: Markdown, JSON, disagreements CSV (review panel) |
+| Export check / frame-map reports | Validation per set; frame timing per video, with verification commands |
 | Original media | Only through the explicit *Export original media file…* button in the media panel |
 
 To validate any export: `python3 tools/validate_export.py FILE…`
@@ -135,4 +147,4 @@ npx vite-node scripts/make_sample_project.ts
 | `tools/` | Python validators (stdlib only) |
 | `docs/` | Architecture, schema, frame accuracy, preprocessing, interoperability, roadmap |
 
-**Documentation:** [Architecture](docs/ARCHITECTURE.md) · [Schema](docs/SCHEMA.md) · [Frame accuracy](docs/FRAME_ACCURACY.md) · [Media preprocessing](docs/MEDIA_PREPROCESSING.md) · [Interoperability](docs/INTEROPERABILITY.md) · [Roadmap](docs/ROADMAP.md)
+**Documentation:** [Pilot guide](docs/PILOT_GUIDE.md) · [Pilot audit](docs/PILOT_AUDIT.md) · [Architecture](docs/ARCHITECTURE.md) · [Schema](docs/SCHEMA.md) · [Frame accuracy](docs/FRAME_ACCURACY.md) · [Media preprocessing](docs/MEDIA_PREPROCESSING.md) · [Interoperability](docs/INTEROPERABILITY.md) · [Roadmap](docs/ROADMAP.md)

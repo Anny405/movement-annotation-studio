@@ -128,9 +128,9 @@ function UncertaintyRange({ ann, ro }: { ann: Extract<Annotation, { annotation_t
   return (
     <Row k="Earliest / latest">
       <span className="flex items-center gap-1">
-        <input className="field w-16 font-mono" disabled={ro} value={lo} placeholder="—" onChange={(e) => setLo(e.target.value)} onBlur={() => commitRange(lo, hi)} data-testid="ann-earliest" />
+        <input className="field !w-12 font-mono" disabled={ro} value={lo} placeholder="—" onChange={(e) => setLo(e.target.value)} onBlur={() => commitRange(lo, hi)} data-testid="ann-earliest" />
         <button className="btn px-1" disabled={ro} title="use current frame" onClick={() => { setLo(String(frame)); commitRange(String(frame), hi); }} data-testid="ann-earliest-current">⇤</button>
-        <input className="field w-16 font-mono" disabled={ro} value={hi} placeholder="—" onChange={(e) => setHi(e.target.value)} onBlur={() => commitRange(lo, hi)} data-testid="ann-latest" />
+        <input className="field !w-12 font-mono" disabled={ro} value={hi} placeholder="—" onChange={(e) => setHi(e.target.value)} onBlur={() => commitRange(lo, hi)} data-testid="ann-latest" />
         <button className="btn px-1" disabled={ro} title="use current frame" onClick={() => { setHi(String(frame)); commitRange(lo, String(frame)); }} data-testid="ann-latest-current">⇥</button>
       </span>
       <span className="text-[10px] text-zinc-500">plausible frame range when uncertain (inclusive)</span>
@@ -151,7 +151,7 @@ function SetPanel() {
   const status = set.status === 'frozen' ? 'frozen' : set.completion.status;
   const n = media.video!.frame_count;
   const num = (v: number, f: (x: number) => void) => (
-    <input className="field w-14 font-mono" defaultValue={v} disabled={ro} onBlur={(e) => { const k = Number(e.target.value); if (Number.isInteger(k) && k !== v) f(k); }} />
+    <input className="field !w-14 font-mono" defaultValue={v} disabled={ro} onBlur={(e) => { const k = Number(e.target.value); if (Number.isInteger(k) && k !== v) f(k); }} />
   );
   return (
     <section className="border-b border-zinc-800 p-3 text-xs" data-testid="set-panel">
@@ -306,7 +306,7 @@ function ReviewPanel() {
       <div className="mb-2 flex gap-1">
         <select className="field" value={ia} onChange={(e) => setA(Number(e.target.value))}>{sets.map((s, i) => <option key={s.set_id} value={i}>{s.annotator_id}{s.status === 'frozen' ? ' 🔒' : ''}</option>)}</select>
         <select className="field" value={ib} onChange={(e) => setB(Number(e.target.value))}>{sets.map((s, i) => <option key={s.set_id} value={i}>{s.annotator_id}{s.status === 'frozen' ? ' 🔒' : ''}</option>)}</select>
-        <input className="field w-14" type="number" min={0} value={tol} onChange={(e) => setTol(Number(e.target.value))} title="match tolerance (frames)" />
+        <input className="field !w-14" type="number" min={0} value={tol} onChange={(e) => setTol(Number(e.target.value))} title="match tolerance (frames)" />
       </div>
       <table className="w-full font-mono text-[11px]">
         <thead><tr className="text-zinc-500"><th className="text-left">label</th><th>A</th><th>B</th><th>Δfr</th><th>Δms</th></tr></thead>
@@ -328,7 +328,7 @@ function ReviewPanel() {
           <div key={s.set_id} className="flex items-center gap-1">
             <span className="w-20 truncate">{s.annotator_id}</span>
             <span className="text-[10px] text-zinc-500">{s.status}{s.completion.status === 'complete' ? ' · complete' : ''}</span>
-            <select className="field ml-auto w-28" value={s.review?.status ?? 'not_reviewed'} onChange={(e) => actions.setReview(s.set_id, e.target.value as never)} data-testid={`review-${s.annotator_id}`}>
+            <select className="field ml-auto !w-28" value={s.review?.status ?? 'not_reviewed'} onChange={(e) => actions.setReview(s.set_id, e.target.value as never)} data-testid={`review-${s.annotator_id}`}>
               <option value="not_reviewed">not reviewed</option><option value="in_review">in review</option><option value="reviewed">reviewed</option>
             </select>
           </div>

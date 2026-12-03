@@ -129,7 +129,7 @@ export function Viewer() {
           </button>
         ))}
         <span className="ml-2 text-zinc-400">Label:</span>
-        <select className="field w-56" value={spatialLabel ?? ''} onChange={(e) => actions.setSpatialLabel(e.target.value || null)} data-testid="spatial-label-select">
+        <select className="field !w-56" value={spatialLabel ?? ''} onChange={(e) => actions.setSpatialLabel(e.target.value || null)} data-testid="spatial-label-select">
           <option value="">(choose a spatial label)</option>
           {project.labels.filter((l) => l.annotation_type === 'spatial').map((l) => <option key={l.label_id} value={l.label_id}>{l.name} [{l.geometry_types.join('/')}]</option>)}
         </select>

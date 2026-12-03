@@ -13,69 +13,79 @@
  "blinded_to_algorithm_output": true,
  "consensus_of": [],
  "annotated_at": "2026-12-02T12:00:00.000Z",
- "tool": "movement-annotation-studio 0.1.0",
+ "tool": "movement-annotation-studio 0.2.0",
  "annotated_window_s": null,
  "annotated_window_frames": [
-  0,
-  239
+  5,
+  100
  ],
  "events": [
   {
-   "id": "evt_dc90cbec6dce4de48721",
+   "id": "evt_549c3972ad2e4bcf8261",
    "type": "initial_contact",
    "frame": 14,
    "anatomical_side": "right",
    "camera_side": "near",
    "certainty": "certain",
-   "contact_type": null,
+   "earliest_frame": null,
+   "latest_frame": null,
+   "contact_type": "heel",
    "flags": [],
    "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_IC"
   },
   {
-   "id": "evt_cf48f3b264df47d3aff8",
+   "id": "evt_2ed6bc827d3d47748389",
    "type": "toe_off",
    "frame": 22,
    "anatomical_side": "left",
    "camera_side": "far",
    "certainty": "certain",
+   "earliest_frame": null,
+   "latest_frame": null,
    "contact_type": null,
    "flags": [],
    "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label L_TO"
   },
   {
-   "id": "evt_11cbaa478c9646a9a011",
+   "id": "evt_f5d5d8218e5f406e8584",
    "type": "initial_contact",
    "frame": 47,
    "anatomical_side": "left",
    "camera_side": "far",
    "certainty": "certain",
-   "contact_type": null,
+   "earliest_frame": null,
+   "latest_frame": null,
+   "contact_type": "heel",
    "flags": [],
    "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label L_IC"
   },
   {
-   "id": "evt_98dc0d9abd5a45738e53",
+   "id": "evt_95149188a6314f34b43d",
    "type": "toe_off",
    "frame": 52,
    "anatomical_side": "right",
    "camera_side": "near",
    "certainty": "certain",
+   "earliest_frame": null,
+   "latest_frame": null,
    "contact_type": null,
    "flags": [],
    "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_TO"
   },
   {
-   "id": "evt_993a83d407bf4f1ab526",
+   "id": "evt_d8d0e74854a04dd2a6fc",
    "type": "initial_contact",
    "frame": 80,
    "anatomical_side": "right",
    "camera_side": "near",
    "certainty": "certain",
-   "contact_type": null,
+   "earliest_frame": null,
+   "latest_frame": null,
+   "contact_type": "heel",
    "flags": [],
    "note": "DEMO annotation for the synthetic sample; not ground truth; MAS label R_IC"
   }
  ],
  "dont_care": [],
- "notes": "[movement-annotation-studio]\nset_id: set_8c153a1542ed422e8849\nset_status: in_progress\ncontent_sha256: \nframe_timing: container_sample_table; timescale 90000\n[rater notes]\n\n"
+ "notes": "[movement-annotation-studio]\nset_id: set_cb47fc9956424bf5b62b\nset_status: in_progress\ncontent_sha256: \ncompletion: complete at 2026-12-03T20:07:40.001Z\nanalysis_windows: 5-100\nconsent_reference: synthetic sample (no person)\nframe_timing: container_sample_table; timescale 90000\n[rater notes]\n\n"
 }

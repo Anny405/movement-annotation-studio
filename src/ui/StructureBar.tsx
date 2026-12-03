@@ -20,14 +20,14 @@ export function StructureBar() {
       </button>
       <span className="mx-1 h-4 w-px bg-zinc-700" />
       <span className="text-zinc-400">Unobservable</span>
-      <select className="field w-32" value={d.reason} onChange={(e) => actions.setIntervalDraft({ reason: e.target.value as never })} data-testid="interval-reason" title="why events cannot be judged">
+      <select className="field !w-32" value={d.reason} onChange={(e) => actions.setIntervalDraft({ reason: e.target.value as never })} data-testid="interval-reason" title="why events cannot be judged">
         {['not_visible', 'out_of_frame', 'not_annotatable', 'turn_or_stop', 'other'].map((r) => <option key={r} value={r}>{r}</option>)}
       </select>
-      <select className="field w-24" value={types} data-testid="interval-types"
+      <select className="field !w-24" value={types} data-testid="interval-types"
         onChange={(e) => actions.setIntervalDraft({ event_types: e.target.value === 'both' ? ['initial_contact', 'toe_off'] : [e.target.value as never] })}>
         <option value="both">IC + TO</option><option value="initial_contact">IC only</option><option value="toe_off">TO only</option>
       </select>
-      <select className="field w-28" value={scope} data-testid="interval-scope"
+      <select className="field !w-28" value={scope} data-testid="interval-scope"
         onChange={(e) => { const v = e.target.value; actions.setIntervalDraft({ side: v === 'left' || v === 'right' ? v : null, camera_side: v === 'near' || v === 'far' ? v : null }); }}>
         <option value="both">both sides</option><option value="left">left foot</option><option value="right">right foot</option>
         <option value="near">near limb</option><option value="far">far limb</option>

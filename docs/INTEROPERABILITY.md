@@ -15,20 +15,39 @@
 | `rater_id` | `annotator_id` |
 | `blinded_to_algorithm_output` | `set.blinded_to_algorithm_output` (the app never displays algorithm output) |
 | `annotated_at` | `set.frozen_at`, or the export time |
-| `annotated_window_frames` | `set.annotated_window`, or `[0, frame_count − 1]` |
+| `annotated_window_frames` | Envelope of the analysis windows: `[first start, last end]`; with no window, the whole video, plus a warning |
 | `events[].id` | `annotation_id` |
 | `events[].type` | `event_type` (`initial_contact` / `toe_off`). Other labels are skipped, with a warning |
 | `events[].frame` | `frame_index` (presentation order, edit list applied: the same indexing as the pipeline's OpenCV decoding, verified on the synthetic samples) |
 | `events[].anatomical_side` | `side`, **only if** `media.mirror_status` is verified; otherwise `null`, with a warning |
 | `events[].camera_side` | `camera_side` (`near` / `far`) |
 | `events[].certainty` | `confidence` (identical vocabulary) |
-| `events[].flags` | `partially_occluded` / `occluded` from `visibility`; `other` for ambiguous events without a note |
+| `events[].flags` | The event's flags, plus `partially_occluded` / `occluded` from `visibility`; `other` for ambiguous events without a note |
+| `events[].earliest_frame`, `latest_frame` | Copied |
 | `events[].contact_type`, `note` | Copied. The note also records the MAS label and any non-exact frame accuracy |
 | `events[].t_s` | **Omitted by default.** The pipeline resolves the time from the frame with its own clock (`resolve()`); the optional `includeTimestamps` writes the container PTS rounded to 0.1 ms |
-| `dont_care` | `[]` (not-observable periods are not yet modelled as intervals in MAS; such events are skipped, with a warning) |
-| `notes` | The MAS set id, status, content hash and frame-timing source |
+| `dont_care` | (1) each unobservable interval: frames, reason, event types; side scope as `anatomical_side` if the mirror status is verified, else as `camera_side` through the known near limb, else **unscoped** (both sides, conservative) with a warning. (2) The gaps between several analysis windows, as `not_annotatable` |
+| `notes` | The MAS set id, status, content hash, **completion status**, analysis windows, consent reference and frame-timing source |
+| — | The export is **refused** for media marked not applicable; incomplete sets and validation errors are reported as warnings |
 
 **Events that cannot be exported** (no verifiable side, or not observable) are reported as warnings, never silently dropped.
+
+## Compatibility check with the real research code
+
+```bash
+python3 tools/check_mh_compat.py --lowerlimb-src <lower-limb-kinematics>/src --export project.mas-export.json *.gait-annotation.json [--synthetic]
+```
+
+This loads each file with `load_annotation_set`, resolves frames with `resolve()`, and runs the X1 annotation checks (`lowerlimb.gait.x1.checks.check_annotation`). The research code is imported and never modified. The automated tests run it when `MH_LOWERLIMB_SRC` is set. Last run (2026-12-03, synthetic data): **0 X1 errors**; warnings were only "IC without contact_type" and I3 below.
+
+## Known incompatibilities (reported; Movement Health not modified)
+
+See [PILOT_AUDIT.md §5](PILOT_AUDIT.md):
+- **I1** one MH window per file (handled with an envelope + `not_annotatable` gaps);
+- **I2** no MH completion field (written into `notes`);
+- **I3** the X1 checks read the consent record only under the S1 tool header (a warning for MAS files; MAS does not impersonate that header);
+- **I4** side-scoped intervals on unverified media (exported conservatively);
+- **I5–I8** handled in MAS.
 
 ## Verified (2026-12-03, synthetic sample)
 
