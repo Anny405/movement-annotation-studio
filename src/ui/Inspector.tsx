@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { reviewPairs } from '../core/review';
+import { agreementReport } from '../core/agreementReport';
 import { EventFlag, type Annotation } from '../core/schema';
 import { validateSet, windowsOf } from '../core/validate';
 import { actions, currentMedia, currentSet, findAnnotation, useStore } from '../state/store';
@@ -299,27 +299,46 @@ function ReviewPanel() {
   if (sets.length < 2) return <section className="border-t border-zinc-800 p-3 text-xs text-zinc-500">Review: import at least two annotators’ packages for this media.</section>;
   const A = sets[Math.min(ia, sets.length - 1)];
   const B = sets[Math.min(ib, sets.length - 1)];
-  const pairs = reviewPairs(A, B, tol);
+  let rep: ReturnType<typeof agreementReport> | null = null;
+  let err = '';
+  try {
+    rep = agreementReport(project, A.media_id, A, B, tol);
+  } catch (e) {
+    err = (e as Error).message;
+  }
+  const rows = rep ? [
+    ...rep.pairs.map((q) => ({ key: `p${q.a_id}`, label: q.label, a: q.frame_a as number | null, b: q.frame_b as number | null, d: q.d_frames as number | null, ms: q.d_ms as number | null, kind: q.d_frames === 0 ? 'exact' : 'pair' })),
+    ...rep.disagreements.filter((d) => d.category !== 'one_frame' && d.category !== 'two_plus_frames').map((d, i) => ({ key: `d${i}`, label: d.label, a: d.frame_a, b: d.frame_b, d: null, ms: null, kind: d.category })),
+  ].sort((x, y) => ((x.a ?? x.b)! - (y.a ?? y.b)!)) : [];
+  const xs = rep?.exclusion_summary;
   return (
     <section className="border-t border-zinc-800 p-3 text-xs" data-testid="review-panel">
       <h3 className="panel-title mb-2">Review (A − B)</h3>
       <div className="mb-2 flex gap-1">
         <select className="field" value={ia} onChange={(e) => setA(Number(e.target.value))}>{sets.map((s, i) => <option key={s.set_id} value={i}>{s.annotator_id}{s.status === 'frozen' ? ' 🔒' : ''}</option>)}</select>
         <select className="field" value={ib} onChange={(e) => setB(Number(e.target.value))}>{sets.map((s, i) => <option key={s.set_id} value={i}>{s.annotator_id}{s.status === 'frozen' ? ' 🔒' : ''}</option>)}</select>
-        <input className="field !w-14" type="number" min={0} value={tol} onChange={(e) => setTol(Number(e.target.value))} title="match tolerance (frames)" />
+        <input className="field !w-14" type="number" min={0} value={tol} onChange={(e) => setTol(Number(e.target.value))} title="matching tolerance (frames)" data-testid="review-tolerance" />
       </div>
-      <table className="w-full font-mono text-[11px]">
-        <thead><tr className="text-zinc-500"><th className="text-left">label</th><th>A</th><th>B</th><th>Δfr</th><th>Δms</th></tr></thead>
+      {err && <p className="text-amber-400">{err}</p>}
+      <p className="mb-1 text-[10px] text-zinc-500">Same rules as the agreement report: comparison window = window intersection; events in either rater's unobservable intervals are excluded; ambiguous events are listed, not timed.</p>
+      <table className="w-full font-mono text-[11px]" data-testid="review-table">
+        <thead><tr className="text-zinc-500"><th className="text-left">label</th><th>A</th><th>B</th><th>Δfr</th><th>Δms</th><th className="text-left">kind</th></tr></thead>
         <tbody>
-          {pairs.map((r, i) => (
-            <tr key={i} className={`cursor-pointer border-t border-zinc-800 ${r.dFrames === null ? 'text-amber-400' : Math.abs(r.dFrames) >= 2 ? 'text-orange-300' : ''}`}
-              onClick={() => actions.seek((r.a ?? r.b)!.frame_index)}>
-              <td>{r.label}</td><td className="text-center">{r.a?.frame_index ?? '—'}</td><td className="text-center">{r.b?.frame_index ?? '—'}</td>
-              <td className="text-center">{r.dFrames ?? ''}</td><td className="text-center">{r.dMs ?? ''}</td>
+          {rows.map((r) => (
+            <tr key={r.key} className={`cursor-pointer border-t border-zinc-800 ${r.kind === 'pair' ? 'text-orange-300' : r.kind === 'exact' ? '' : 'text-amber-400'}`}
+              onClick={() => actions.seek((r.a ?? r.b)!)}>
+              <td>{r.label}</td><td className="text-center">{r.a ?? '—'}</td><td className="text-center">{r.b ?? '—'}</td>
+              <td className="text-center">{r.d ?? ''}</td><td className="text-center">{r.ms ?? ''}</td><td className="text-[10px]">{r.kind}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {xs && (
+        <p className="mt-1 text-[10px] text-zinc-400" data-testid="review-excluded">
+          Excluded: {Object.entries(xs.events).map(([k, v]) => `${k} ${v.excluded_outside_comparison_window + v.excluded_unobservable}/${v.events_total} events`).join(' · ')}
+          {' · '}comparison window {xs.frames.comparison_window} frames, {xs.frames.unobservable_any_scope_in_comparison} unobservable
+        </p>
+      )}
       <div className="mt-2 flex items-center gap-1">
         <button className="btn btn-primary" onClick={() => actions.exportAgreementReport(A.set_id, B.set_id, tol)} data-testid="export-agreement">Agreement report (MD + JSON + CSV)</button>
       </div>

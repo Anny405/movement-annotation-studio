@@ -209,6 +209,8 @@ test.describe('research pilot workflow (P1 + P2)', () => {
     await page.getByTestId('merge-input').setInputFiles(back2);
     await expect(page.getByTestId('project-mode')).toHaveText('REVIEW');
     await expect(page.getByTestId('review-panel')).toBeVisible();
+    await expect(page.getByTestId('review-excluded')).toContainText('R1 0/6 events');
+    await expect(page.getByTestId('review-table')).toContainText('only_a');
     await page.getByTestId('review-R1').selectOption('reviewed');
     await page.getByTestId('annotator-select').selectOption('R1');
     await expect(page.getByTestId('task-state-SYN001_LR_0')).toHaveText('frozen · reviewed');
