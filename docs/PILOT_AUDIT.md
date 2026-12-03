@@ -54,7 +54,7 @@
 - completion gate; freeze gate in study mode;
 - hash v1/v2;
 - MH mapping of windows, gaps, intervals, ranges and flags, side scoping;
-- manifest parsing and eligibility (B901/B902 blocked, consent, retention);
+- manifest parsing and eligibility (coordinator-entered blocked codes, consent, retention);
 - work-order import and task status;
 - agreement-report categories and exclusions;
 - Python validator for the new fields.
@@ -75,3 +75,27 @@
 | I6 | MH has no media-level "not applicable" | — | MH export refused for not-applicable media; X1 excludes such clips through the manifest `exclusion_reason` | — |
 | I7 | An X1 repeat or training rater id (`R1__repeat`, `R1__training`) is a separate rater id | — | Work-order items create tasks under exactly those ids; annotators use separate blinded packages | — |
 | I8 | `t_s` must equal the pipeline timestamp if present | — | Still omitted by default (the frame is authoritative) | — |
+
+## 6. Release review v1.1 (2026-12-03)
+
+| # | Question | Finding | Status |
+|---|---|---|---|
+| I1 | Are gaps between analysis windows excluded? | Exported as `dont_care` with reason `not_annotatable`, event types IC+TO, both sides. The research pairing uses the union of both raters' `dont_care` and the intersection of windows, so gap frames are excluded symmetrically. The MAS agreement report does the same (comparison window = intersection) and **counts** the frames dropped by the intersection per annotator | OK |
+| I2 | Is completion machine-readable? | **Fixed:** the MH `notes` carry a versioned key/value block (`mas_notes_version: 1`, `mas_completion_status`, `mas_completed_at`, `mas_set_status`, `mas_content_sha256`, `mas_analysis_windows` as JSON, `mas_unobservable_intervals`, `mas_mirror_status`, `mas_near_limb`, `mas_frame_accuracy`, `consent_reference`). Parsers: `parseMasNotes` (TS) and `parse_mas_notes` (Python validator; it warns when a set is not complete or not frozen). The MAS project export holds the full `completion` object | Fixed |
+| I3 | Consent without pretending to be S1 | MAS writes `consent_reference` under its own `[movement-annotation-studio]` header, so the X1 check keeps warning "no consent_reference … record" (a warning, not an error). **Fixed:** `tools/check_mh_compat.py` used to fill in `consent_verified = true` for non-synthetic files; it now does so only with an explicit `--consent-verified` (otherwise the X1 check reports the clip as not eligible). **Changed:** study-specific blocked subject codes are entered by the coordinator at manifest import and stored with the study, not hard-coded. The consent, coverage and retention checks are unchanged | Fixed; research-side header proposal still open |
+| I4 | Mirror orientation and anatomical sides | **Fixed:** near/far was derived from left/right (for auto-filled event camera sides and for interval scopes) even when the mirror status was unknown. Now only with a verified mirror status. Otherwise anatomical sides are withheld, intervals are exported for both sides (conservative) with a warning, and camera sides must be entered by the annotator | Fixed |
+| I5 | Events inside `dont_care` or outside the window | Enforced in MAS (refused at entry, validation errors, Python validator). The X1 checks do not re-check this | OK |
+| I6 | Media not applicable | MH export refused; **fixed:** the agreement report also refuses not-applicable media | Fixed |
+| I7 | Repeat/training rater ids | Work-order rater ids are kept; separate blinded packages | OK |
+| I8 | `t_s` | Omitted by default (the frame is authoritative) | OK |
+| — | How much data is excluded from inter-rater comparisons? | **Added:** `exclusion_summary` in the agreement report:<br>• per annotator: events total / compared / ambiguous (not timed) / excluded outside the comparison window / excluded unobservable / %;<br>• frames: video, comparison window, each window, dropped by the intersection, unobservable in the comparison window (any scope and per label);<br>• the number of pairs with ±1/±2 confidence | Added |
+
+**Distinctness through export and analysis:**
+
+| State | MAS | MH export | MAS agreement report |
+|---|---|---|---|
+| Missing (not annotated) | Outside the windows, or set not complete (`frameStatus = not_annotated`) | Outside `annotated_window_frames` / gap `dont_care`; `mas_completion_status` | Not compared; `other_status = not_annotated` |
+| Did not occur | Inside a window of a complete set, outside intervals | Absence inside the window, outside `dont_care`, with `mas_completion_status: complete` | `other_status = no_event` |
+| Occurred but unobservable | Unobservable interval | `dont_care` with reason and scope | Excluded from both raters; counted |
+| Uncertain | Confidence ±1/±2/ambiguous, earliest/latest, flags | `certainty`, `earliest_frame`, `latest_frame`, `flags` | ±1/±2 timed (counted); ambiguous never timed (listed) |
+| Not applicable | `applicability.not_applicable` | Export refused | Report refused |

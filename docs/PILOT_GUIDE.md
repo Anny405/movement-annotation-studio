@@ -14,7 +14,7 @@ Do not import a real participant video until every item below is confirmed in wr
 
 | # | Item | Who |
 |---|---|---|
-| A1 | **Consent:** each recording's consent is verified and covers annotation research (and later algorithm evaluation, if X2 follows). B901/B902 stay excluded until their consent status is established | Coordinator + PI |
+| A1 | **Consent:** each recording's consent is verified and covers annotation research (and later algorithm evaluation, if X2 follows). Recordings whose consent coverage is unresolved are excluded: enter their subject codes in **Blocked subject codes** when importing the manifest (the codes are stored with the study, never in the app's source code), and keep `consent_verified = false` for them in the manifest | Coordinator + PI |
 | A2 | **Ethics/approval:** the study approval or data-management plan covers local annotation by the named annotators | PI |
 | A3 | **Storage:** videos are on encrypted, access-controlled local storage, never in a Git repository, cloud sync folder or email. Projects and exports are kept **separately** from videos (§6) | Coordinator |
 | A4 | **Pseudonyms:** subjects are pseudonymised (`S###`; team recordings `NP###`); annotators use codes (`R1`, `R2`); no names in file names or notes | Coordinator |
@@ -37,7 +37,8 @@ All automated tests and demos use **synthetic** media only.
 1. **Create a project** with your coordinator ID (for example `COORD`). Add the annotators `R1` and `R2` (left panel → Annotator → Add).
 2. **Study & tasks → Import study manifest (CSV).**
    - Use the Movement Health X1 manifest format (`x1-manifest/0.1`). Only the columns `clip_id`, `video_sha256`, `subject_pseudonym`, `data_kind`, `consent_verified`, `consent_reference` and `pilot_role` are required.
-   - The app applies the same eligibility gate as the research pipeline. Ineligible clips are listed with their reason and **cannot be annotated**.
+   - Before importing, enter the study's **blocked subject codes** (for example, subjects whose consent coverage is unresolved).
+   - The app applies the same eligibility gate as the research pipeline (plus the blocked codes). Ineligible clips are listed with their reason and **cannot be annotated**.
 3. **Assign tasks:** either **Import X1 work order (JSON)** (the randomised, direction-balanced order from `x1_reliability.py assign`), or **Tasks in manifest order**.
 4. **Import the videos** (Media → Import…).
    - Each file is matched to its manifest row **by SHA-256**: clip id, near limb, mirror status and consent reference are filled in.
@@ -58,7 +59,7 @@ All automated tests and demos use **synthetic** media only.
    - Outside the windows nothing is claimed.
 5. **Mark every observable event** inside the window:
    - `1` L-IC, `2` R-IC, `3` L-TO, `4` R-TO at the current frame (`←/→` step, `Shift+←/→` ±10);
-   - the camera side (near/far) is filled in from the manifest's near limb.
+   - the camera side (near/far) is filled in from the manifest's near limb **only when the mirror status is verified**; otherwise set it in the inspector.
 6. **When the frame is uncertain:**
    - set *Confidence* to ±1 / ±2 frames, and *Earliest / latest* to the plausible range (`⇤` / `⇥` take the current frame);
    - add *Flags* (for example motion_blur, partially_occluded).
@@ -96,6 +97,7 @@ All automated tests and demos use **synthetic** media only.
 4. **Report contents:**
    - the rules R1–R6;
    - the comparison window (intersection of windows);
+   - **data excluded from the comparison:** events per annotator (compared, ambiguous, outside the window, unobservable, %) and frames (window intersection, unobservable frames per label);
    - events excluded by either annotator's unobservable intervals;
    - pairs per label;
    - statistics overall, by label, **by left / right foot**, by event type and by camera side: frames and ms, bias, SD, MAE, RMSE, limits of agreement, % exact / ±1 / ±2 / > 2, F1;
@@ -104,7 +106,8 @@ All automated tests and demos use **synthetic** media only.
 6. **For the pre-registered X1 statistics,** export **Movement Health gait annotation** files per annotator and clip, and run the research pipeline on them. Check compatibility first:
 
    ```bash
-   python3 tools/check_mh_compat.py --lowerlimb-src <lower-limb-kinematics>/src --export coordinator.mas-export.json *.gait-annotation.json
+   python3 tools/check_mh_compat.py --lowerlimb-src <lower-limb-kinematics>/src --export coordinator.mas-export.json *.gait-annotation.json \
+       --consent-verified --retention-until YYYY-MM-DD     # only after checking the consent register
    ```
 
 7. **Export check report** (Export ▾): per set, the validation errors and warnings and the Movement Health export status. Keep it with the study records.

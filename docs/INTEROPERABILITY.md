@@ -27,7 +27,7 @@
 | `events[].contact_type`, `note` | Copied. The note also records the MAS label and any non-exact frame accuracy |
 | `events[].t_s` | **Omitted by default.** The pipeline resolves the time from the frame with its own clock (`resolve()`); the optional `includeTimestamps` writes the container PTS rounded to 0.1 ms |
 | `dont_care` | (1) each unobservable interval: frames, reason, event types; side scope as `anatomical_side` if the mirror status is verified, else as `camera_side` through the known near limb, else **unscoped** (both sides, conservative) with a warning. (2) The gaps between several analysis windows, as `not_annotatable` |
-| `notes` | The MAS set id, status, content hash, **completion status**, analysis windows, consent reference and frame-timing source |
+| `notes` | A machine-readable block `[movement-annotation-studio]` with `key: value` lines (`mas_notes_version: 1`, `mas_completion_status`, `mas_completed_at`, `mas_set_status`, `mas_content_sha256`, `mas_analysis_windows` (JSON), `mas_unobservable_intervals`, `mas_mirror_status`, `mas_near_limb`, `mas_frame_accuracy`, `consent_reference`, `frame_timing`), then `[rater notes]` and the free text. Parsers: `parseMasNotes` (TS), `parse_mas_notes` (Python) |
 | — | The export is **refused** for media marked not applicable; incomplete sets and validation errors are reported as warnings |
 
 **Events that cannot be exported** (no verifiable side, or not observable) are reported as warnings, never silently dropped.
@@ -35,10 +35,11 @@
 ## Compatibility check with the real research code
 
 ```bash
-python3 tools/check_mh_compat.py --lowerlimb-src <lower-limb-kinematics>/src --export project.mas-export.json *.gait-annotation.json [--synthetic]
+python3 tools/check_mh_compat.py --lowerlimb-src <lower-limb-kinematics>/src --export project.mas-export.json *.gait-annotation.json \
+    [--synthetic | --consent-verified --retention-until YYYY-MM-DD]
 ```
 
-This loads each file with `load_annotation_set`, resolves frames with `resolve()`, and runs the X1 annotation checks (`lowerlimb.gait.x1.checks.check_annotation`). The research code is imported and never modified. The automated tests run it when `MH_LOWERLIMB_SRC` is set. Last run (2026-12-03, synthetic data): **0 X1 errors**; warnings were only "IC without contact_type" and I3 below.
+This loads each file with `load_annotation_set`, resolves frames with `resolve()`, and runs the X1 annotation checks (`lowerlimb.gait.x1.checks.check_annotation`). The research code is imported and never modified. **Consent is never assumed:** for real recordings pass `--consent-verified` only after checking the consent register; otherwise the X1 check reports the clip as not eligible. The automated tests run it when `MH_LOWERLIMB_SRC` is set. Last run (2026-12-03, synthetic data): **0 X1 errors**; warnings were only "IC without contact_type" and I3 below.
 
 ## Known incompatibilities (reported; Movement Health not modified)
 
@@ -46,7 +47,7 @@ See [PILOT_AUDIT.md §5](PILOT_AUDIT.md):
 - **I1** one MH window per file (handled with an envelope + `not_annotatable` gaps);
 - **I2** no MH completion field (written into `notes`);
 - **I3** the X1 checks read the consent record only under the S1 tool header (a warning for MAS files; MAS does not impersonate that header);
-- **I4** side-scoped intervals on unverified media (exported conservatively);
+- **I4** side mappings require a verified mirror status (intervals are otherwise exported for both sides; camera sides are entered by the annotator);
 - **I5–I8** handled in MAS.
 
 ## Verified (2026-12-03, synthetic sample)
